@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
-from app.model import SentimentModel
+from app.model import SentimentModel, TextTooLongError
 
 
 @asynccontextmanager
@@ -39,4 +39,8 @@ def health_check(request: Request):
 @app.post("/predict")
 def predict(payload: PredictionRequest, request: Request):
     model = request.app.state.sentiment_model
-    return model.predict(payload.text)
+
+    try:
+        return model.predict(payload.text)
+    except TextTooLongError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
