@@ -1,9 +1,22 @@
 import torch
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
-
 MODEL_NAME = "cardiffnlp/twitter-roberta-base-sentiment-latest"
 MODEL_REVISION = "3216a57f2a0d9c45a2e6c20157c20c49fb4bf9c7"
+
+def preprocess_text(text: str) -> str:
+    """Replace user mentions and URLs with the model's placeholders."""
+    processed_words = []
+
+    for word in text.split(" "):
+        if word.startswith("@") and len(word) > 1:
+            word = "@user"
+        elif word.startswith("http"):
+            word = "http"
+
+        processed_words.append(word)
+
+    return " ".join(processed_words)
 
 
 class SentimentModel:
@@ -19,8 +32,10 @@ class SentimentModel:
         self.model.eval()
 
     def predict(self, text: str) -> dict:
+        processed_text = preprocess_text(text)
+
         inputs = self.tokenizer(
-            text,
+            processed_text,
             return_tensors="pt",
             truncation=True,
         )
