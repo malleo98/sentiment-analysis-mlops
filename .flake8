@@ -1,0 +1,7 @@
+[flake8]
+
+# Match Black's default line length.
+max-line-length = 88
+
+# Black may format slices in a way that conflicts with this rule.
+extend-ignore = E203

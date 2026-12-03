@@ -1,45 +1,101 @@
 # Sentiment Analysis MLOps
 
-An end-to-end MLOps project for monitoring online reputation through English-language social media sentiment analysis. Developed for the *ProfessionAI MLOps and Machine Learning in Production* module.
+An MLOps project for monitoring online reputation through sentiment analysis
+of English-language social media text.
 
-## Project status
-
-Initial setup. The components below are planned and will be added and documented incrementally.
+The project is being developed for the **MLOps and Machine Learning in
+Production** module of the ProfessionAI AI Engineering program.
 
 ## Project objective
 
-Serve a pretrained sentiment model through an API and build the surrounding workflow for automated checks, containerization, monitoring, and periodic model evaluation. The model predicts negative, neutral, and positive sentiment.
+The goal is to build a reproducible system around a pretrained sentiment
+classifier. The system exposes predictions through an API and will include
+automated checks, containerization, monitoring, and a periodic model
+evaluation and retraining workflow.
 
-## Components
+The classifier assigns one of three labels to an input text:
 
-- FastAPI inference service with prediction and health endpoints
-- Pytest tests, linting, and formatting checks
-- Docker image and GitHub Actions CI/CD workflow
-- Prometheus and Grafana monitoring
-- Airflow DAG for periodic evaluation and a retraining workflow
+- `negative`
+- `neutral`
+- `positive`
 
-## Model and evaluation data
+## Project status
 
-The project brief specifies [cardiffnlp/twitter-roberta-base-sentiment-latest](https://huggingface.co/cardiffnlp/twitter-roberta-base-sentiment-latest), an English-language pretrained sentiment classifier. TweetEval sentiment is being considered for demonstrating evaluation; the model was fine-tuned on the TweetEval benchmark.
+The following components have been implemented:
 
-## Documentation and setup
+- A FastAPI inference service with prediction and health endpoints.
+- A pretrained model and tokenizer loaded once at application startup.
+- A fixed model revision for reproducibility.
+- Input validation and preprocessing.
+- Automated API, preprocessing, and model integration tests.
+- Black formatting and Flake8 linting configuration.
+
+The following components are planned:
+
+- Docker containerization.
+- CI/CD with GitHub Actions.
+- A monitoring stack with a Grafana dashboard and an alert.
+- An Airflow workflow for periodic evaluation and retraining.
+
+## Model
+
+The project uses the pretrained model specified in the project brief:
+
+[cardiffnlp/twitter-roberta-base-sentiment-latest](https://huggingface.co/cardiffnlp/twitter-roberta-base-sentiment-latest)
+
+The model is intended for sentiment analysis of English social media text.
+The application loads both the model and its tokenizer from the fixed revision
+defined in `app/model.py`.
+
+The sentiment score is a model output. It does not guarantee that the
+prediction is correct.
+
+## Project structure
+
+```text
+sentiment-analysis-mlops/
+├── app/
+│   ├── main.py          # FastAPI application and endpoints
+│   └── model.py         # Preprocessing, model loading, and inference
+├── tests/
+│   ├── test_api.py      # API contract tests with a simulated model
+│   └── test_model.py    # Preprocessing and real-model integration tests
+├── .flake8              # Flake8 configuration
+├── .gitignore           # Files and directories excluded from Git
+├── README.md            # Project documentation
+└── requirements.txt     # Pinned Python dependencies
+```
 
 ## Setup
 
-The following setup has been verified in a Linux GitHub Codespace with
+The following procedure has been verified in a Linux GitHub Codespace with
 Python 3.14.2.
 
-Create and activate a virtual environment:
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/malleo98/sentiment-analysis-mlops.git
+cd sentiment-analysis-mlops
+```
+
+### 2. Create and activate a virtual environment
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
 ```
 
-Install the CPU version of PyTorch, then the remaining pinned dependencies:
+### 3. Install dependencies
+
+Install the CPU version of PyTorch first:
 
 ```bash
 python -m pip install "torch==2.15.0+cpu" --index-url https://download.pytorch.org/whl/cpu
+```
+
+Then install the dependencies listed in `requirements.txt`:
+
+```bash
 python -m pip install -r requirements.txt
 ```
 
@@ -57,17 +113,31 @@ From the repository root, with the virtual environment activated:
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-The application loads the tokenizer and model at startup. The first run
-downloads the model files from Hugging Face. Subsequent runs can use the
-local cache.
+The application loads the tokenizer and model during startup. The first run
+downloads the model files from Hugging Face. Subsequent runs can use the local
+cache.
 
-In another terminal, check the service:
+The service must finish starting before it can process requests.
+
+### Health check
+
+In another terminal, run:
 
 ```bash
 curl http://127.0.0.1:8000/health
 ```
 
-Send a prediction request:
+Expected response:
+
+```json
+{
+  "status": "ok"
+}
+```
+
+### Sentiment prediction
+
+Send a text to the prediction endpoint:
 
 ```bash
 curl -X POST http://127.0.0.1:8000/predict \
@@ -75,24 +145,88 @@ curl -X POST http://127.0.0.1:8000/predict \
   -d '{"text": "The service was excellent!"}'
 ```
 
-The response contains the predicted label, its score, and the model revision.
+The response contains the predicted label, the score for that label, and the
+model revision. For example:
 
-FastAPI's interactive API documentation is available at `/docs` on the
-running service.
+```json
+{
+  "label": "positive",
+  "score": 0.98,
+  "model_revision": "3216a57f2a0d9c45a2e6c20157c20c49fb4bf9c7"
+}
+```
+
+The score above is rounded for illustration. The actual response contains the
+value returned by the model.
+
+### Interactive API documentation
+
+FastAPI provides interactive documentation at the `/docs` endpoint.
+
+When running locally, open:
+
+```text
+http://127.0.0.1:8000/docs
+```
+
+In a Codespace, use the forwarded port URL provided by VS Code.
 
 ## Input handling
 
-- The API accepts a `text` field with a maximum length of 2,000 characters.
-- Empty text and text containing only whitespace are rejected.
-- User mentions and URLs are normalized to `@user` and `http`, following
-  the preprocessing example in the model card.
-- After preprocessing, texts exceeding 512 tokens, including special tokens,
-  are rejected with HTTP 422.
-- The model is intended for English-language text. Its score should be
-  interpreted as a model output and does not guarantee a correct prediction.
+- The request body must contain a `text` field.
+- Empty strings and strings containing only whitespace are rejected.
+- Input text is limited to 2,000 characters.
+- User mentions and URLs are normalized to `@user` and `http`, following the
+  preprocessing example in the model card.
+- After preprocessing, input exceeding 512 tokens, including special tokens,
+  is rejected with HTTP 422.
+- The API returns the model revision with every successful prediction.
+
+## Tests and code quality
+
+Run all automated tests from the repository root:
+
+```bash
+python -m pytest tests/ -v
+```
+
+The suite includes:
+
+- API contract and validation tests using a simulated model.
+- Text preprocessing tests.
+- Integration tests that load the pretrained model and exercise the API.
+
+The real-model tests require the model files to be available in the local
+Hugging Face cache or downloadable from the Hub.
+
+Check formatting with Black:
+
+```bash
+python -m black --check app tests
+```
+
+Check code quality with Flake8:
+
+```bash
+python -m flake8 app tests
+```
+
+To apply Black formatting locally:
+
+```bash
+python -m black app tests
+```
 
 ## Current limitations
 
-This is an early implementation. Automated tests, containerization,
-CI/CD, monitoring, and orchestration are planned and will be added
-incrementally.
+- The model is intended for English social media text. Its performance on
+  other languages and domains requires separate evaluation.
+- A single sentiment label can miss sarcasm, ambiguity, or different opinions
+  about multiple entities in the same text.
+- The preprocessing follows a simple space-separated normalization strategy.
+- The service currently rejects inputs above its character and token limits.
+- Containerization, CI/CD, monitoring, and orchestration are still planned.
+
+## Author
+
+Matteo Casella

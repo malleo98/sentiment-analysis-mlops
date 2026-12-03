@@ -3,7 +3,6 @@
 import torch
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
-
 MODEL_NAME = "cardiffnlp/twitter-roberta-base-sentiment-latest"
 
 # Pin the Hub revision so that the same model files can be loaded again.

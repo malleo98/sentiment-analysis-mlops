@@ -13,9 +13,7 @@ class FakeSentimentModel:
     def predict(self, text: str) -> dict:
         # Simulate the model's token-limit error without loading model weights.
         if text == "too many tokens":
-            raise TextTooLongError(
-                "Text contains 513 tokens; the maximum is 512."
-            )
+            raise TextTooLongError("Text contains 513 tokens; the maximum is 512.")
 
         return {
             "label": "positive",
