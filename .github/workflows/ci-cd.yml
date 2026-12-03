@@ -50,3 +50,84 @@ jobs:
       # Run contract and integration tests, including the real-model checks.
       - name: Run tests
         run: python -m pytest tests/ -v
+
+        
+  # Build and verify the image only after the CI job succeeds.
+  build-and-publish:
+    name: Build, test and publish Docker image
+    needs: ci
+    runs-on: ubuntu-24.04
+
+    # The token can read the repository and publish packages to GHCR.
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      # Download the repository so Docker can access the Dockerfile and app.
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      # Build the same application image that we tested locally.
+      - name: Build Docker image
+        run: docker build -t sentiment-analysis-api:ci .
+
+      # Start the container and verify that the API becomes available.
+      - name: Start container and test API
+        shell: bash
+        run: |
+          docker run -d \
+            --name sentiment-api-ci \
+            -p 127.0.0.1:8000:8000 \
+            sentiment-analysis-api:ci
+
+          # Model loading takes time, so allow up to 2 minutes for startup.
+          ready=false
+          for attempt in {1..60}; do
+            if curl --fail --silent http://127.0.0.1:8000/health > /dev/null; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+
+          if [ "$ready" != "true" ]; then
+            echo "The API did not become ready in time."
+            exit 1
+          fi
+
+          # Verify that the running container can perform a real prediction.
+          curl --fail --silent --show-error \
+            -X POST http://127.0.0.1:8000/predict \
+            -H "Content-Type: application/json" \
+            -d '{"text": "The service was excellent."}' \
+            | python -c 'import json, sys; result = json.load(sys.stdin); print(result); assert result["label"] == "positive"'
+
+      # Show container logs and remove the container, even if a test fails.
+      - name: Show logs and remove container
+        if: always()
+        run: |
+          docker logs sentiment-api-ci || true
+          docker rm -f sentiment-api-ci || true
+
+      # Publishing is reserved for pushes to main, not pull requests.
+      - name: Log in to GitHub Container Registry
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | \
+            docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      # Publish an immutable commit-specific tag and a convenient latest tag.
+      - name: Publish Docker image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+
+          docker tag sentiment-analysis-api:ci "$IMAGE:$GITHUB_SHA"
+          docker tag sentiment-analysis-api:ci "$IMAGE:latest"
+
+          docker push "$IMAGE:$GITHUB_SHA"
+          docker push "$IMAGE:latest"
