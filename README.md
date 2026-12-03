@@ -29,10 +29,10 @@ The following components have been implemented:
 - Input validation and preprocessing.
 - Automated API, preprocessing, and model integration tests.
 - Black formatting and Flake8 linting configuration.
+- A Docker image containing the API and the pinned model files.
 
 The following components are planned:
 
-- Docker containerization.
 - CI/CD with GitHub Actions.
 - A monitoring stack with a Grafana dashboard and an alert.
 - An Airflow workflow for periodic evaluation and retraining.
@@ -64,6 +64,8 @@ sentiment-analysis-mlops/
 ├── .gitignore           # Files and directories excluded from Git
 ├── README.md            # Project documentation
 └── requirements.txt     # Pinned Python dependencies
+├── .dockerignore        # Files excluded from the Docker build context
+├── Dockerfile           # Instructions for building the API image
 ```
 
 ## Setup
@@ -182,6 +184,55 @@ In a Codespace, use the forwarded port URL provided by VS Code.
   is rejected with HTTP 422.
 - The API returns the model revision with every successful prediction.
 
+## Run with Docker
+
+Build the image from the repository root:
+
+```bash
+docker build -t sentiment-analysis-api:local .
+```
+
+The build installs the pinned dependencies and downloads the tokenizer and
+model files for the revision defined in `app/model.py`. An internet connection
+is required during the first build.
+
+Run the container:
+
+```bash
+docker run -d --name sentiment-api -p 127.0.0.1:8002:8000 sentiment-analysis-api:local
+```
+
+Check the application logs:
+
+```bash
+docker logs sentiment-api
+```
+
+Once startup is complete, check the service:
+
+```bash
+curl http://127.0.0.1:8002/health
+```
+
+Send a prediction request:
+
+```bash
+curl -X POST http://127.0.0.1:8002/predict \
+  -H "Content-Type: application/json" \
+  -d '{"text": "The service was excellent."}'
+```
+
+The model files are included in the image. At runtime,
+`HF_HUB_OFFLINE=1` makes the application use the cached files without
+contacting the Hugging Face Hub.
+
+Stop and remove the container when finished:
+
+```bash
+docker stop sentiment-api
+docker rm sentiment-api
+```
+
 ## Tests and code quality
 
 Run all automated tests from the repository root:
@@ -225,7 +276,6 @@ python -m black app tests
   about multiple entities in the same text.
 - The preprocessing follows a simple space-separated normalization strategy.
 - The service currently rejects inputs above its character and token limits.
-- Containerization, CI/CD, monitoring, and orchestration are still planned.
 
 ## Author
 

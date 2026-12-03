@@ -1,0 +1,15 @@
+# Keep the local virtual environment out of the build context.
+.venv/
+
+# Exclude Git history and Python-generated caches.
+.git/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+
+# Exclude local environment variables.
+.env
+
+# Tests and local editor settings are not copied into the runtime image.
+tests/
+.vscode/
