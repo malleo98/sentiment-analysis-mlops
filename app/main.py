@@ -1,11 +1,45 @@
-"""Expose the sentiment model through a FastAPI application."""
+"""Expose the sentiment model and monitoring metrics through a FastAPI API."""
 
 from contextlib import asynccontextmanager
+from time import perf_counter
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from pydantic import BaseModel, Field, field_validator
 
 from app.model import SentimentModel, TextTooLongError
+
+# Count requests by endpoint and HTTP status.
+# Only known endpoints are recorded to avoid creating an unbounded number
+# of metric labels from arbitrary paths.
+HTTP_REQUESTS = Counter(
+    "sentiment_http_requests_total",
+    "Total HTTP requests handled by the sentiment API.",
+    ["endpoint", "status"],
+)
+
+# Record response times in seconds. Buckets can be adjusted later after
+# observing actual inference latency in the target environment.
+HTTP_REQUEST_DURATION = Histogram(
+    "sentiment_http_request_duration_seconds",
+    "HTTP request duration in seconds.",
+    ["endpoint"],
+    buckets=(0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30),
+)
+
+# Count successful predictions for each of the model's three classes.
+PREDICTIONS = Counter(
+    "sentiment_predictions_total",
+    "Total successful sentiment predictions by class.",
+    ["label"],
+)
+
+# Record the character length of validated texts that produced a prediction.
+TEXT_LENGTH = Histogram(
+    "sentiment_input_text_length_characters",
+    "Length in characters of texts successfully classified.",
+    buckets=(10, 25, 50, 100, 200, 500, 1000, 1500, 2000),
+)
 
 
 @asynccontextmanager
@@ -21,6 +55,31 @@ app = FastAPI(
     title="Sentiment Analysis API",
     lifespan=lifespan,
 )
+
+
+@app.middleware("http")
+async def record_http_metrics(request: Request, call_next):
+    """Record request counts and response times for the API endpoints."""
+    path = request.url.path
+
+    # Ignore documentation, metrics scrapes, and arbitrary unknown paths.
+    # This keeps the metrics focused and prevents excessive label values.
+    if path not in {"/health", "/predict"}:
+        return await call_next(request)
+
+    # A monotonic clock is suitable for measuring elapsed time.
+    start_time = perf_counter()
+    status = 500
+
+    try:
+        response = await call_next(request)
+        status = response.status_code
+        return response
+    finally:
+        # The finally block also records unexpected errors as HTTP 500.
+        duration = perf_counter() - start_time
+        HTTP_REQUESTS.labels(endpoint=path, status=str(status)).inc()
+        HTTP_REQUEST_DURATION.labels(endpoint=path).observe(duration)
 
 
 class PredictionRequest(BaseModel):
@@ -55,7 +114,22 @@ def predict(payload: PredictionRequest, request: Request):
     model = request.app.state.sentiment_model
 
     try:
-        return model.predict(payload.text)
+        result = model.predict(payload.text)
     except TextTooLongError as exc:
         # Return a client error when the tokenized input exceeds the model limit.
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    # Record only successful predictions, without storing the input text.
+    PREDICTIONS.labels(label=result["label"]).inc()
+    TEXT_LENGTH.observe(len(payload.text))
+
+    return result
+
+
+@app.get("/metrics", include_in_schema=False)
+def metrics():
+    """Expose the current metrics in Prometheus text format."""
+    return Response(
+        content=generate_latest(),
+        headers={"Content-Type": CONTENT_TYPE_LATEST},
+    )
