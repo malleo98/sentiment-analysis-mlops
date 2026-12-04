@@ -9,9 +9,11 @@ Production** module of the ProfessionAI AI Engineering program.
 ## Project objective
 
 The goal is to build a reproducible system around a pretrained sentiment
-classifier. The system exposes predictions through an API and will include
-automated checks, containerization, monitoring, and a periodic model
-evaluation and retraining workflow.
+classifier. The system exposes predictions through an API and includes
+automated checks, containerization, CI/CD, and monitoring.
+
+A periodic model evaluation and retraining workflow will be added in a
+later phase.
 
 The classifier assigns one of three labels to an input text:
 
@@ -21,21 +23,25 @@ The classifier assigns one of three labels to an input text:
 
 ## Project status
 
-The following components have been implemented:
+The following components have been implemented and verified:
 
-- A FastAPI inference service with prediction and health endpoints.
+- A FastAPI inference service with prediction, health, and metrics endpoints.
 - A pretrained model and tokenizer loaded once at application startup.
 - A fixed model revision for reproducibility.
 - Input validation and preprocessing.
-- Automated API, preprocessing, and model integration tests.
+- Automated API, preprocessing, model, and metrics tests.
 - Black formatting and Flake8 linting configuration.
 - A Docker image containing the API and the pinned model files.
+- A GitHub Actions workflow for code checks, image verification, and
+  publication to GitHub Container Registry.
+- A Docker Compose monitoring stack with Prometheus and Grafana.
+- A provisioned Grafana dashboard and a Prometheus-managed alert, tested
+  for activation and recovery.
 
-The following components are planned:
+The following components are still planned:
 
-- CI/CD with GitHub Actions.
-- A monitoring stack with a Grafana dashboard and an alert.
 - An Airflow workflow for periodic evaluation and retraining.
+- A final review and reproducibility check of the complete system.
 
 ## Model
 
@@ -45,7 +51,11 @@ The project uses the pretrained model specified in the project brief:
 
 The model is intended for sentiment analysis of English social media text.
 The application loads both the model and its tokenizer from the fixed revision
-defined in `app/model.py`.
+defined in `app/model.py`:
+
+```text
+3216a57f2a0d9c45a2e6c20157c20c49fb4bf9c7
+```
 
 The sentiment score is a model output. It does not guarantee that the
 prediction is correct.
@@ -54,18 +64,36 @@ prediction is correct.
 
 ```text
 sentiment-analysis-mlops/
+├── .github/
+│   └── workflows/
+│       └── ci-cd.yml
 ├── app/
-│   ├── main.py          # FastAPI application and endpoints
-│   └── model.py         # Preprocessing, model loading, and inference
+│   ├── main.py
+│   └── model.py
+├── monitoring/
+│   ├── alert_rules.yml
+│   ├── prometheus.yml
+│   └── grafana/
+│       ├── dashboards/
+│       │   └── sentiment-overview.json
+│       └── provisioning/
+│           ├── dashboards/
+│           │   └── dashboard-provider.yml
+│           └── datasources/
+│               └── prometheus.yml
+├── scripts/
+│   └── test_model.py
 ├── tests/
-│   ├── test_api.py      # API contract tests with a simulated model
-│   └── test_model.py    # Preprocessing and real-model integration tests
-├── .flake8              # Flake8 configuration
-├── .gitignore           # Files and directories excluded from Git
-├── README.md            # Project documentation
-└── requirements.txt     # Pinned Python dependencies
-├── .dockerignore        # Files excluded from the Docker build context
-├── Dockerfile           # Instructions for building the API image
+│   ├── test_api.py
+│   ├── test_metrics.py
+│   └── test_model.py
+├── .dockerignore
+├── .flake8
+├── .gitignore
+├── compose.yaml
+├── Dockerfile
+├── README.md
+└── requirements.txt
 ```
 
 ## Setup
@@ -129,7 +157,7 @@ In another terminal, run:
 curl http://127.0.0.1:8000/health
 ```
 
-Expected response:
+Expected response after the model has loaded:
 
 ```json
 {
@@ -163,9 +191,7 @@ value returned by the model.
 
 ### Interactive API documentation
 
-FastAPI provides interactive documentation at the `/docs` endpoint.
-
-When running locally, open:
+FastAPI provides interactive documentation at the `/docs` endpoint:
 
 ```text
 http://127.0.0.1:8000/docs
@@ -199,7 +225,10 @@ is required during the first build.
 Run the container:
 
 ```bash
-docker run -d --name sentiment-api -p 127.0.0.1:8002:8000 sentiment-analysis-api:local
+docker run -d \
+  --name sentiment-api \
+  -p 127.0.0.1:8002:8000 \
+  sentiment-analysis-api:local
 ```
 
 Check the application logs:
@@ -222,9 +251,9 @@ curl -X POST http://127.0.0.1:8002/predict \
   -d '{"text": "The service was excellent."}'
 ```
 
-The model files are included in the image. At runtime,
-`HF_HUB_OFFLINE=1` makes the application use the cached files without
-contacting the Hugging Face Hub.
+The model files are included in the image. At runtime, `HF_HUB_OFFLINE=1`
+makes the application use the cached files without contacting the Hugging
+Face Hub.
 
 Stop and remove the container when finished:
 
@@ -232,6 +261,9 @@ Stop and remove the container when finished:
 docker stop sentiment-api
 docker rm sentiment-api
 ```
+
+The monitoring stack also uses local port `8002`. Stop the standalone
+container before starting the stack, or configure a different host port.
 
 ## Tests and code quality
 
@@ -245,7 +277,8 @@ The suite includes:
 
 - API contract and validation tests using a simulated model.
 - Text preprocessing tests.
-- Integration tests that load the pretrained model and exercise the API.
+- Integration tests that load the pretrained model and test its behavior.
+- A metrics test using a simulated model.
 
 The real-model tests require the model files to be available in the local
 Hugging Face cache or downloadable from the Hub.
@@ -268,6 +301,119 @@ To apply Black formatting locally:
 python -m black app tests
 ```
 
+## CI/CD
+
+GitHub Actions runs the CI/CD workflow defined in
+`.github/workflows/ci-cd.yml`.
+
+The workflow:
+
+1. Runs formatting and linting checks and automated tests.
+2. Builds the Docker image after the checks succeed.
+3. Starts the container and checks the health and prediction endpoints.
+4. On pushes to `main`, publishes the image to GitHub Container Registry
+   with a commit-specific tag and the `latest` tag.
+
+The public package is available at:
+
+```text
+ghcr.io/malleo98/sentiment-analysis-mlops
+```
+
+Publishing an image makes it available for download. It does not by itself
+deploy a continuously running online service.
+
+### Optional Hugging Face deployment
+
+Deployment to Hugging Face Spaces is not implemented. A possible extension
+would create a Docker Space, configure the application port, verify the
+deployed endpoints, and update the Space from GitHub Actions after successful
+checks.
+
+Authentication credentials would be stored as GitHub Actions secrets rather
+than committed to the repository. Account eligibility, costs, resource
+limits, and idle behavior would need to be checked before activation.
+
+## Monitoring and alerting
+
+The monitoring stack is defined in `compose.yaml` and includes:
+
+- **FastAPI**, which exposes service and prediction metrics at `/metrics`.
+- **Prometheus**, which collects metrics every 15 seconds and stores them
+  in a Docker volume with a seven-day retention setting.
+- **Grafana**, which reads metrics from Prometheus and provisions the
+  `Sentiment Analysis - Overview` dashboard from version-controlled files.
+
+The dashboard covers API scrape availability, HTTP request rates by endpoint
+and status, estimated request latency p95, predicted sentiment classes,
+and average input text length. Rates and percentile estimates can be
+imprecise when request volumes are low.
+
+### Run the monitoring stack
+
+From the repository root, start the services:
+
+```bash
+docker compose up -d
+```
+
+Check their status:
+
+```bash
+docker compose ps
+```
+
+The services are available on the following local addresses:
+
+- API: `http://127.0.0.1:8002`
+- Prometheus: `http://127.0.0.1:9090`
+- Grafana: `http://127.0.0.1:3000`
+
+In GitHub Codespaces, use the forwarded URLs shown in the **Ports** tab.
+Access Grafana with the credentials configured for the local instance.
+On a fresh default Grafana installation, the initial credentials are
+`admin` / `admin`; change the password at first login.
+
+The Compose configuration uses a specific published API image digest.
+When the API changes, the digest must be updated to use a newer image.
+
+Stop the services when finished:
+
+```bash
+docker compose down
+```
+
+The named volumes are preserved by this command, so the Prometheus and
+Grafana data remain available for the next start.
+
+### Alert
+
+The Prometheus-managed rule `SentimentApiUnavailable` enters the firing
+state when Prometheus cannot scrape the API metrics endpoint for two
+consecutive minutes. The two-minute threshold is a demonstration choice
+that reduces alerts caused by brief interruptions; a real service would
+select it according to its availability objectives.
+
+The rule was tested by stopping the API, observing the pending and firing
+states, restarting the API, and confirming that the rule returned to
+inactive. The rule detects failed metric scrapes, which can be caused by
+the API, the metrics endpoint, or connectivity. It does not verify
+prediction quality. Prometheus must itself be running to evaluate the
+rule, and no external notification destination is configured.
+
+### Drift monitoring limitations
+
+Changes in input text length and predicted class distribution can signal
+changes worth investigating, but they do not prove data drift or model
+degradation. Predicted sentiment can also change because users' opinions
+actually change.
+
+A more complete data-drift analysis would compare features such as text
+length, language, vocabulary, or embeddings against a versioned reference
+dataset. Investigating concept drift would require reliable, time-stamped
+labels and periodic comparisons of model quality, including macro-F1 and
+per-class metrics. These automated drift analyses are not yet implemented.
+
 ## Current limitations
 
 - The model is intended for English social media text. Its performance on
@@ -275,7 +421,9 @@ python -m black app tests
 - A single sentiment label can miss sarcasm, ambiguity, or different opinions
   about multiple entities in the same text.
 - The preprocessing follows a simple space-separated normalization strategy.
-- The service currently rejects inputs above its character and token limits.
+- The service rejects inputs above its character and token limits.
+- The monitoring stack is intended for a local demonstration; it does not
+  provide external alert notifications or automated drift detection.
 
 ## Author
 

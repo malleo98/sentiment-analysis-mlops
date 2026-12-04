@@ -23,6 +23,9 @@ services:
     volumes:
       # Mount the Prometheus configuration as read-only.
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+            
+      # Mount the alert rule as read-only.
+      - ./monitoring/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
 
       # Preserve collected metrics across container restarts.
       - prometheus-data:/prometheus
