@@ -1,0 +1,50 @@
+services:
+  api:
+    # Use the exact API image published by the CI/CD workflow.
+    image: ghcr.io/malleo98/sentiment-analysis-mlops@sha256:82931ecf47f1a952dffdc8e8f9bc0d099295363d13a7217f06d4b17985c14dac
+
+    # Expose the API on the Codespace's loopback interface.
+    ports:
+      - "127.0.0.1:8002:8000"
+
+  prometheus:
+    # Pin a specific Prometheus version.
+    image: prom/prometheus:v3.5.0
+
+    # Load the configuration and retain a short history for the demo.
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=7d"
+
+    ports:
+      - "127.0.0.1:9090:9090"
+
+    volumes:
+      # Mount the Prometheus configuration as read-only.
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+
+      # Preserve collected metrics across container restarts.
+      - prometheus-data:/prometheus
+
+  grafana:
+    # Pin a specific Grafana Open Source version.
+    image: grafana/grafana:12.2.0-ubuntu
+
+    ports:
+      - "127.0.0.1:3000:3000"
+
+    volumes:
+      # Load the version-controlled data source configuration.
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+
+      # Load dashboard definitions stored in the repository.
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+
+      # Preserve Grafana's local database across container restarts.
+      - grafana-data:/var/lib/grafana
+
+# Named volumes keep data when the containers are stopped or recreated.
+volumes:
+  prometheus-data:
+  grafana-data:

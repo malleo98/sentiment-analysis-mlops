@@ -1,0 +1,136 @@
+{
+  "uid": "sentiment-overview",
+  "title": "Sentiment Analysis - Overview",
+  "description": "Service health, request performance and prediction signals.",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "refresh": "15s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "API availability",
+      "description": "1 means Prometheus can scrape the API metrics; 0 means the scrape failed.",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "up{job=\"sentiment-api\"}",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Requests by status",
+      "description": "Average HTTP requests per second over the last five minutes.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 16,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (endpoint, status) (rate(sentiment_http_requests_total[5m]))",
+          "legendFormat": "{{endpoint}} - HTTP {{status}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Request latency p95",
+      "description": "Estimated 95th percentile of request duration over the last five minutes.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 7,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, endpoint) (rate(sentiment_http_request_duration_seconds_bucket[5m])))",
+          "legendFormat": "{{endpoint}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Predictions by sentiment",
+      "description": "Estimated number of successful predictions in the selected time range.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 7,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (label) (increase(sentiment_predictions_total[$__range]))",
+          "legendFormat": "{{label}}"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Average input length",
+      "description": "Average character length of successfully classified texts over the last five minutes.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 15,
+        "w": 24,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(sentiment_input_text_length_characters_sum[5m])) / sum(rate(sentiment_input_text_length_characters_count[5m]))",
+          "legendFormat": "Characters"
+        }
+      ]
+    }
+  ]
+}

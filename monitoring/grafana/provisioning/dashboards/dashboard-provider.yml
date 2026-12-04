@@ -1,0 +1,18 @@
+# Tell Grafana how to load dashboards from files at startup.
+apiVersion: 1
+
+providers:
+  - name: Sentiment dashboards
+    orgId: 1
+
+    # Place the provisioned dashboard in a dedicated Grafana folder.
+    folder: Sentiment Analysis
+    type: file
+
+    # The dashboard definition is maintained in the repository.
+    disableDeletion: false
+    allowUiUpdates: false
+
+    options:
+      # This path is inside the Grafana container.
+      path: /var/lib/grafana/dashboards

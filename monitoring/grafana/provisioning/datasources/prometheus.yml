@@ -1,0 +1,17 @@
+# Grafana reads this file at startup and configures the data source.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+
+    # "prometheus" is the service name on the Compose network.
+    url: http://prometheus:9090
+
+    # Use this data source by default when creating panels.
+    isDefault: true
+
+    # Changes are managed through this file rather than the Grafana UI.
+    editable: false
