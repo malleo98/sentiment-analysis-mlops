@@ -1,0 +1,4 @@
+# Additional dependencies for dataset preparation and model evaluation.
+# Install the main project dependencies before installing this file.
+datasets==5.2.0
+scikit-learn==1.9.1

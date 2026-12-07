@@ -11,3 +11,9 @@ __pycache__/
 
 # Local environment variables
 .env
+
+# Generated training artifacts, including candidate model weights
+artifacts/
+
+# Generated dataset samples
+data/demo/
