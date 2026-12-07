@@ -1,5 +1,6 @@
 """Run a small CPU fine-tuning demonstration on the sentiment classifier."""
 
+import argparse
 import json
 from pathlib import Path
 
@@ -9,16 +10,16 @@ from app.model import MAX_MODEL_TOKENS, SentimentModel, preprocess_text
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 TRAIN_FILE = PROJECT_ROOT / "data" / "demo" / "train.json"
-CANDIDATE_DIR = PROJECT_ROOT / "artifacts" / "candidate-model"
+DEFAULT_CANDIDATE_DIR = PROJECT_ROOT / "artifacts" / "candidate-model"
 
 BATCH_SIZE = 2
 LEARNING_RATE = 0.0001
 RANDOM_SEED = 42
 
 
-def load_training_examples() -> list[dict]:
-    """Load the labeled examples prepared from the training split."""
-    with TRAIN_FILE.open(encoding="utf-8") as file:
+def load_training_examples(train_file: Path = TRAIN_FILE) -> list[dict]:
+    """Load labeled examples from the prepared training file."""
+    with train_file.open(encoding="utf-8") as file:
         payload = json.load(file)
 
     if payload["split"] != "train":
@@ -31,15 +32,18 @@ def load_training_examples() -> list[dict]:
     return examples
 
 
-def main():
+def train_model(
+    train_file: Path = TRAIN_FILE,
+    candidate_dir: Path = DEFAULT_CANDIDATE_DIR,
+) -> dict:
     """Fine-tune the classifier head and save a separate candidate."""
-    if CANDIDATE_DIR.exists():
+    if candidate_dir.exists():
         raise FileExistsError(
-            f"Candidate directory already exists: {CANDIDATE_DIR}. "
-            "Move or remove the previous candidate before running again."
+            f"Candidate directory already exists: {candidate_dir}. "
+            "Choose a new directory to avoid overwriting the candidate."
         )
 
-    examples = load_training_examples()
+    examples = load_training_examples(train_file)
 
     # Limit CPU threads for the small Codespace demonstration.
     torch.set_num_threads(2)
@@ -95,7 +99,7 @@ def main():
             return_tensors="pt",
         )
 
-        # Fail explicitly instead of silently truncating an oversized sample.
+        # Fail explicitly instead of silently truncating oversized samples.
         if inputs["input_ids"].shape[1] > MAX_MODEL_TOKENS:
             raise ValueError("A training example exceeds the model token limit")
 
@@ -112,11 +116,34 @@ def main():
         )
 
     # Save the candidate separately; the API keeps using the original model.
-    CANDIDATE_DIR.mkdir(parents=True)
-    model.save_pretrained(CANDIDATE_DIR)
-    tokenizer.save_pretrained(CANDIDATE_DIR)
+    candidate_dir.mkdir(parents=True)
+    model.save_pretrained(candidate_dir)
+    tokenizer.save_pretrained(candidate_dir)
 
-    print(f"\nCandidate model saved to: {CANDIDATE_DIR}")
+    # Return small values that an orchestration task can pass onward.
+    return {
+        "train_file": str(train_file),
+        "example_count": len(examples),
+        "candidate_dir": str(candidate_dir),
+    }
+
+
+def main():
+    """Run training manually with an optional candidate directory."""
+    parser = argparse.ArgumentParser(
+        description="Fine-tune and save a separate sentiment model candidate."
+    )
+    parser.add_argument(
+        "--candidate-dir",
+        type=Path,
+        default=DEFAULT_CANDIDATE_DIR,
+        help="Directory where the candidate model will be saved.",
+    )
+    args = parser.parse_args()
+
+    result = train_model(candidate_dir=args.candidate_dir)
+
+    print(f"\nCandidate model saved to: {result['candidate_dir']}")
     print("The API model has not been replaced.")
 
 

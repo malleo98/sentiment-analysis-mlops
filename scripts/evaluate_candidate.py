@@ -1,5 +1,6 @@
-"""Evaluate the fine-tuned candidate on the prepared validation sample."""
+"""Evaluate a fine-tuned candidate on the prepared validation sample."""
 
+import argparse
 import json
 from pathlib import Path
 
@@ -11,14 +12,14 @@ from app.model import MAX_MODEL_TOKENS, preprocess_text
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 VALIDATION_FILE = PROJECT_ROOT / "data" / "demo" / "validation.json"
-CANDIDATE_DIR = PROJECT_ROOT / "artifacts" / "candidate-model"
+DEFAULT_CANDIDATE_DIR = PROJECT_ROOT / "artifacts" / "candidate-model"
 
 LABELS = ["negative", "neutral", "positive"]
 
 
-def load_examples() -> list[dict]:
-    """Load the same validation examples used for the baseline."""
-    with VALIDATION_FILE.open(encoding="utf-8") as file:
+def load_examples(validation_file: Path = VALIDATION_FILE) -> list[dict]:
+    """Load the labeled examples used to evaluate the baseline."""
+    with validation_file.open(encoding="utf-8") as file:
         payload = json.load(file)
 
     if payload["split"] != "validation":
@@ -52,21 +53,24 @@ def predict(text: str, tokenizer, model) -> str:
     return model.config.id2label[predicted_class]
 
 
-def main():
-    """Compare candidate predictions with the validation labels."""
-    if not CANDIDATE_DIR.is_dir():
-        raise FileNotFoundError(f"Candidate not found: {CANDIDATE_DIR}")
+def evaluate_candidate(
+    candidate_dir: Path = DEFAULT_CANDIDATE_DIR,
+    validation_file: Path = VALIDATION_FILE,
+) -> dict:
+    """Evaluate one candidate and return a small, serializable result."""
+    if not candidate_dir.is_dir():
+        raise FileNotFoundError(f"Candidate not found: {candidate_dir}")
 
-    examples = load_examples()
+    examples = load_examples(validation_file)
     torch.set_num_threads(2)
 
-    # Load the candidate from disk without contacting Hugging Face.
+    # Load the specified candidate from disk without contacting the Hub.
     tokenizer = AutoTokenizer.from_pretrained(
-        CANDIDATE_DIR,
+        candidate_dir,
         local_files_only=True,
     )
     model = AutoModelForSequenceClassification.from_pretrained(
-        CANDIDATE_DIR,
+        candidate_dir,
         local_files_only=True,
     )
     model.eval()
@@ -87,17 +91,40 @@ def main():
         zero_division=0,
     )
 
-    print(f"\nValidation examples: {len(examples)}")
-    print(f"Candidate macro-F1: {macro_f1:.4f}")
-    print("\nPer-class report:")
-    print(
-        classification_report(
+    # Return the candidate path and metric for the next orchestration task.
+    return {
+        "candidate_dir": str(candidate_dir),
+        "validation_file": str(validation_file),
+        "example_count": len(examples),
+        "macro_f1": float(macro_f1),
+        "classification_report": classification_report(
             expected_labels,
             predicted_labels,
             labels=LABELS,
             zero_division=0,
-        )
+        ),
+    }
+
+
+def main():
+    """Evaluate a candidate selected from the command line."""
+    parser = argparse.ArgumentParser(
+        description="Evaluate a saved sentiment model candidate."
     )
+    parser.add_argument(
+        "--candidate-dir",
+        type=Path,
+        default=DEFAULT_CANDIDATE_DIR,
+        help="Directory containing the candidate model and tokenizer.",
+    )
+    args = parser.parse_args()
+
+    result = evaluate_candidate(candidate_dir=args.candidate_dir)
+
+    print(f"\nValidation examples: {result['example_count']}")
+    print(f"Candidate macro-F1: {result['macro_f1']:.4f}")
+    print("\nPer-class report:")
+    print(result["classification_report"])
 
 
 if __name__ == "__main__":

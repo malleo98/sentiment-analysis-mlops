@@ -2,7 +2,9 @@
 
 import json
 from pathlib import Path
+
 from sklearn.metrics import classification_report, f1_score
+
 from app.model import SentimentModel
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -12,9 +14,9 @@ VALIDATION_FILE = PROJECT_ROOT / "data" / "demo" / "validation.json"
 LABELS = ["negative", "neutral", "positive"]
 
 
-def load_examples() -> list[dict]:
-    """Load the labeled examples prepared by prepare_dataset.py."""
-    with VALIDATION_FILE.open(encoding="utf-8") as file:
+def load_examples(validation_file: Path = VALIDATION_FILE) -> list[dict]:
+    """Load labeled examples from the prepared validation file."""
+    with validation_file.open(encoding="utf-8") as file:
         payload = json.load(file)
 
     if payload["split"] != "validation":
@@ -27,9 +29,9 @@ def load_examples() -> list[dict]:
     return examples
 
 
-def main():
-    """Compare model predictions with the validation labels."""
-    examples = load_examples()
+def evaluate_model(validation_file: Path = VALIDATION_FILE) -> dict:
+    """Evaluate the active model and return a small, serializable result."""
+    examples = load_examples(validation_file)
 
     # Load the pinned model once, then reuse it for every example.
     model = SentimentModel()
@@ -54,17 +56,28 @@ def main():
         zero_division=0,
     )
 
-    print(f"\nValidation examples: {len(examples)}")
-    print(f"Macro-F1: {macro_f1:.4f}")
-    print("\nPer-class report:")
-    print(
-        classification_report(
+    # Return only compact results; the dataset remains in its JSON file.
+    return {
+        "validation_file": str(validation_file),
+        "example_count": len(examples),
+        "macro_f1": float(macro_f1),
+        "classification_report": classification_report(
             expected_labels,
             predicted_labels,
             labels=LABELS,
             zero_division=0,
-        )
-    )
+        ),
+    }
+
+
+def main():
+    """Run the evaluation manually and display its results."""
+    result = evaluate_model()
+
+    print(f"\nValidation examples: {result['example_count']}")
+    print(f"Macro-F1: {result['macro_f1']:.4f}")
+    print("\nPer-class report:")
+    print(result["classification_report"])
 
 
 if __name__ == "__main__":
