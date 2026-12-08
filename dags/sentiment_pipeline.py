@@ -38,8 +38,8 @@ def run_pipeline_step(step: str, result_file: Path, arguments: list[str]) -> dic
 
 @dag(
     dag_id="sentiment_pipeline",
-    # Manual while developing; a periodic schedule will be added later.
-    schedule=None,
+    # Run the demonstration workflow once a week.
+    schedule="@weekly",
     start_date=datetime(2026, 1, 1, tzinfo=timezone.utc),
     catchup=False,
     max_active_runs=1,

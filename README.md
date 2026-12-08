@@ -10,10 +10,8 @@ Production** module of the ProfessionAI AI Engineering program.
 
 The goal is to build a reproducible system around a pretrained sentiment
 classifier. The system exposes predictions through an API and includes
-automated checks, containerization, CI/CD, and monitoring.
-
-A periodic model evaluation and retraining workflow will be added in a
-later phase.
+automated checks, containerization, CI/CD, monitoring, and an Airflow
+workflow for model evaluation and retraining.
 
 The classifier assigns one of three labels to an input text:
 
@@ -37,11 +35,12 @@ The following components have been implemented and verified:
 - A Docker Compose monitoring stack with Prometheus and Grafana.
 - A provisioned Grafana dashboard and a Prometheus-managed alert, tested
   for activation and recovery.
+- An Airflow DAG that prepares a small dataset, evaluates the current model,
+  trains a candidate, and evaluates the candidate.
+- A weekly schedule configured for the Airflow DAG.
 
-The following components are still planned:
-
-- An Airflow workflow for periodic evaluation and retraining.
-- A final review and reproducibility check of the complete system.
+A final review and reproducibility check of the complete system is still
+planned.
 
 ## Model
 
@@ -70,6 +69,8 @@ sentiment-analysis-mlops/
 ├── app/
 │   ├── main.py
 │   └── model.py
+├── dags/
+│   └── sentiment_pipeline.py
 ├── monitoring/
 │   ├── alert_rules.yml
 │   ├── prometheus.yml
@@ -82,7 +83,12 @@ sentiment-analysis-mlops/
 │           └── datasources/
 │               └── prometheus.yml
 ├── scripts/
-│   └── test_model.py
+│   ├── evaluate_candidate.py
+│   ├── evaluate_model.py
+│   ├── inspect_dataset.py
+│   ├── prepare_dataset.py
+│   ├── run_pipeline_step.py
+│   └── train_model.py
 ├── tests/
 │   ├── test_api.py
 │   ├── test_metrics.py
@@ -93,8 +99,12 @@ sentiment-analysis-mlops/
 ├── compose.yaml
 ├── Dockerfile
 ├── README.md
+├── requirements-training.txt
 └── requirements.txt
 ```
+
+Generated datasets, candidate model files, local Airflow data, and virtual
+environments are not committed to the repository.
 
 ## Setup
 
@@ -134,6 +144,9 @@ Check the installed dependencies:
 ```bash
 python -m pip check
 ```
+
+The additional dependencies required for dataset preparation and retraining
+are described in the [Airflow workflow](#airflow-workflow) section.
 
 ## Run the API
 
@@ -414,6 +427,139 @@ dataset. Investigating concept drift would require reliable, time-stamped
 labels and periodic comparisons of model quality, including macro-F1 and
 per-class metrics. These automated drift analyses are not yet implemented.
 
+## Airflow workflow
+
+The DAG in `dags/sentiment_pipeline.py` demonstrates a periodic model
+evaluation and retraining workflow:
+
+1. **Prepare data**: create small training and validation samples from
+   TweetEval.
+2. **Evaluate the current model**: measure its macro-F1 on the validation
+   sample.
+3. **Train a candidate**: fine-tune a candidate model using the training
+   sample.
+4. **Evaluate the candidate**: calculate its macro-F1 on the same validation
+   sample and compare it with the current model.
+
+Each run saves its dataset samples, result files, and candidate model in a
+separate directory under `artifacts/airflow-runs/`. Airflow passes small
+results and file paths between tasks; model weights and dataset samples remain
+on disk.
+
+The candidate is not automatically deployed and does not replace the model
+used by the API.
+
+### Dataset
+
+The workflow uses the `sentiment` configuration of the public
+[cardiffnlp/tweet_eval](https://huggingface.co/datasets/cardiffnlp/tweet_eval)
+dataset, pinned to revision:
+
+```text
+b3a375baf0f409c77e6bc7aa35102b7b3534f8be
+```
+
+The demonstration prepares 30 training examples and 30 validation examples,
+with 10 examples per sentiment class in each sample. These small samples keep
+the workflow practical on a CPU but are not sufficient for a reliable
+production evaluation.
+
+### Setup the ML environment
+
+The Airflow tasks execute the ML scripts using the project's `.venv`
+environment. After completing the [Setup](#setup) section, install the
+additional training dependencies:
+
+```bash
+python -m pip install -r requirements-training.txt
+```
+
+Check the environment:
+
+```bash
+python -m pip check
+```
+
+### Setup and run Airflow
+
+Airflow runs in a separate virtual environment from the ML scripts. From the
+repository root, create the environment:
+
+```bash
+python -m venv .venv-airflow
+```
+
+Activate it:
+
+```bash
+source .venv-airflow/bin/activate
+```
+
+Install the Airflow version used for the demonstration:
+
+```bash
+python -m pip install "apache-airflow==3.4.0"
+```
+
+Configure Airflow to use local runtime data and the project's DAG directory:
+
+```bash
+export AIRFLOW_HOME="$PWD/.airflow"
+export AIRFLOW__CORE__DAGS_FOLDER="$PWD/dags"
+export AIRFLOW__CORE__LOAD_EXAMPLES=False
+export AIRFLOW__API__HOST=127.0.0.1
+```
+
+Start Airflow:
+
+```bash
+airflow standalone
+```
+
+Leave this terminal running. Open the Airflow interface at
+`http://127.0.0.1:8080`, or use the forwarded port URL in a Codespace.
+Use the credentials generated by the local Airflow installation.
+
+In the interface, open `sentiment_pipeline` and use **Trigger DAG** to run it
+manually. Inspect the task logs to see the evaluation results. The monitoring
+stack does not need to be running for this workflow.
+
+To stop the local Airflow processes, return to the terminal running
+`airflow standalone` and press **Ctrl+C**.
+
+### Schedule
+
+The DAG is configured with `@weekly`, equivalent to `0 0 * * 0`: it is
+scheduled weekly on Sunday at 00:00 UTC. `catchup=False` prevents Airflow
+from creating all historical runs since the configured start date.
+
+A scheduled run requires Airflow to be running and the DAG to be unpaused.
+A stopped Codespace cannot run the workflow at the scheduled time.
+
+### Demonstration result
+
+In a manual run on the 30-example validation sample:
+
+- Current model macro-F1: **0.8982**.
+- Candidate model macro-F1: **0.8251**.
+
+The candidate scored lower in this run. These figures illustrate the workflow;
+the small sample does not support a reliable production decision.
+
+### Workflow limitations
+
+- The same pinned public dataset is used for each run. This demonstrates
+  dataset preparation but does not collect new production data.
+- The workflow retrains a candidate on every run, without a conditional
+  retraining decision.
+- The candidate and current model are evaluated on a small sample. A larger,
+  independent evaluation would be needed before considering deployment.
+- Comparing the scores does not automatically promote or deploy a candidate.
+- Each run creates a candidate model on disk, so available storage should be
+  monitored and old generated artifacts managed when no longer needed.
+- The local Airflow setup demonstrates orchestration; it is not a
+  production-ready deployment.
+
 ## Current limitations
 
 - The model is intended for English social media text. Its performance on
@@ -424,6 +570,8 @@ per-class metrics. These automated drift analyses are not yet implemented.
 - The service rejects inputs above its character and token limits.
 - The monitoring stack is intended for a local demonstration; it does not
   provide external alert notifications or automated drift detection.
+- The retraining workflow uses small demonstration samples and does not
+  automatically deploy a candidate.
 
 ## Author
 
