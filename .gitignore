@@ -17,3 +17,7 @@ artifacts/
 
 # Generated dataset samples
 data/demo/
+
+# Local Airflow environment and runtime data
+.venv-airflow/
+.airflow/

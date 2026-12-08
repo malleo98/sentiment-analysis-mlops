@@ -1,5 +1,6 @@
 """Prepare small, reproducible TweetEval samples for the training demo."""
 
+import argparse
 import json
 from pathlib import Path
 
@@ -13,10 +14,8 @@ DATASET_REVISION = "b3a375baf0f409c77e6bc7aa35102b7b3534f8be"
 LABEL_NAMES = ["negative", "neutral", "positive"]
 EXAMPLES_PER_CLASS = 10
 
-# Resolve the output directory from this file, regardless of the shell's
-# current working directory.
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-OUTPUT_DIR = PROJECT_ROOT / "data" / "demo"
+DEFAULT_OUTPUT_DIR = PROJECT_ROOT / "data" / "demo"
 
 
 def collect_sample(split: str) -> list[dict]:
@@ -29,7 +28,7 @@ def collect_sample(split: str) -> list[dict]:
         streaming=True,
     )
 
-    # Confirm the dataset still matches the class mapping used by the API.
+    # Confirm the dataset matches the class mapping used by the API.
     if dataset.features["label"].names != LABEL_NAMES:
         raise ValueError("Unexpected dataset label mapping")
 
@@ -65,10 +64,10 @@ def collect_sample(split: str) -> list[dict]:
     raise ValueError(f"Not enough examples in the {split} split: {counts}")
 
 
-def save_sample(split: str, examples: list[dict]) -> None:
+def save_sample(split: str, examples: list[dict], output_dir: Path) -> Path:
     """Save a sample and its provenance as a JSON file."""
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    output_file = OUTPUT_DIR / f"{split}.json"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    output_file = output_dir / f"{split}.json"
 
     payload = {
         "dataset": DATASET_NAME,
@@ -87,12 +86,44 @@ def save_sample(split: str, examples: list[dict]) -> None:
         count = sum(example["label"] == label for example in examples)
         print(f"  {label}: {count}")
 
+    return output_file
+
+
+def prepare_dataset(output_dir: Path = DEFAULT_OUTPUT_DIR) -> dict:
+    """Prepare separate samples and return their paths and provenance."""
+    train_file = save_sample("train", collect_sample("train"), output_dir)
+    validation_file = save_sample(
+        "validation",
+        collect_sample("validation"),
+        output_dir,
+    )
+
+    # Return small values that the orchestration workflow can pass onward.
+    return {
+        "train_file": str(train_file),
+        "validation_file": str(validation_file),
+        "dataset_revision": DATASET_REVISION,
+    }
+
 
 def main():
-    """Prepare separate training and validation samples."""
-    for split in ("train", "validation"):
-        examples = collect_sample(split)
-        save_sample(split, examples)
+    """Prepare the samples manually in a selected output directory."""
+    parser = argparse.ArgumentParser(
+        description="Prepare small TweetEval sentiment samples."
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=DEFAULT_OUTPUT_DIR,
+        help="Directory where the training and validation files are saved.",
+    )
+    args = parser.parse_args()
+
+    result = prepare_dataset(output_dir=args.output_dir)
+
+    print(f"\nTraining file: {result['train_file']}")
+    print(f"Validation file: {result['validation_file']}")
+    print(f"Dataset revision: {result['dataset_revision']}")
 
 
 if __name__ == "__main__":
