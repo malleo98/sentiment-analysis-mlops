@@ -1,98 +1,85 @@
 # Sentiment Analysis MLOps
 
+**Language / Lingua:** [English](#english) | [Italiano](#italiano)
+
+<a id="english"></a>
+
+# English
+
 An MLOps project for monitoring online reputation through sentiment analysis
 of English-language social media text.
 
-The project is being developed for the **MLOps and Machine Learning in
-Production** module of the ProfessionAI AI Engineering program.
+Developed by **Matteo Casella** for the *MLOps and Machine Learning in
+Production* module of the ProfessionAI AI Engineering program.
 
-## Project objective
+This README is available in English for an international audience and in
+Italian for the course assessment. Code, comments, filenames, and technical
+identifiers are in English for consistency across the project.
 
-The goal is to build a reproducible system around a pretrained sentiment
-classifier. The system exposes predictions through an API and includes
-automated checks, containerization, CI/CD, monitoring, and an Airflow
-workflow for model evaluation and retraining.
+## Objective
 
-The classifier assigns one of three labels to an input text:
+The project builds an operational workflow around a pretrained sentiment
+classifier. It exposes predictions through an API and demonstrates testing,
+containerization, CI/CD, monitoring, and model evaluation and retraining.
+
+The model classifies text as:
 
 - `negative`
 - `neutral`
 - `positive`
 
-## Project status
+The project is a local demonstration. It is not a continuously deployed
+production service.
 
-The following components have been implemented and verified:
+## Architecture
 
-- A FastAPI inference service with prediction, health, and metrics endpoints.
-- A pretrained model and tokenizer loaded once at application startup.
-- A fixed model revision for reproducibility.
-- Input validation and preprocessing.
-- Automated API, preprocessing, model, and metrics tests.
-- Black formatting and Flake8 linting configuration.
-- A Docker image containing the API and the pinned model files.
-- A GitHub Actions workflow for code checks, image verification, and
-  publication to GitHub Container Registry.
-- A Docker Compose monitoring stack with Prometheus and Grafana.
-- A provisioned Grafana dashboard and a Prometheus-managed alert, tested
-  for activation and recovery.
-- An Airflow DAG that prepares a small dataset, evaluates the current model,
-  trains a candidate, and evaluates the candidate.
-- A weekly schedule configured for the Airflow DAG.
+1. A client submits text to a FastAPI endpoint.
+2. The API validates and preprocesses the text, then returns a prediction.
+3. Prometheus collects service metrics, displayed in Grafana.
+4. A Prometheus alert detects prolonged failures to scrape API metrics.
+5. An Airflow DAG prepares a labeled dataset sample, evaluates the current
+   model, trains a candidate, and evaluates the candidate.
+6. GitHub Actions runs checks, builds the API image, and publishes it to
+   GitHub Container Registry after successful checks.
 
-A final review and reproducibility check of the complete system is still
-planned.
+## Model and dataset
 
-## Model
-
-The project uses the pretrained model specified in the project brief:
+The API uses the model specified in the project brief:
 
 [cardiffnlp/twitter-roberta-base-sentiment-latest](https://huggingface.co/cardiffnlp/twitter-roberta-base-sentiment-latest)
 
-The model is intended for sentiment analysis of English social media text.
-The application loads both the model and its tokenizer from the fixed revision
-defined in `app/model.py`:
+The model is intended for English social media text. The application loads the
+model and its tokenizer once at startup, using the fixed revision:
 
 ```text
 3216a57f2a0d9c45a2e6c20157c20c49fb4bf9c7
 ```
 
-The sentiment score is a model output. It does not guarantee that the
+The score returned by the API is a model output and does not guarantee that a
 prediction is correct.
+
+The orchestration demonstration uses the `sentiment` configuration of
+[TweetEval](https://huggingface.co/datasets/cardiffnlp/tweet_eval), pinned to:
+
+```text
+b3a375baf0f409c77e6bc7aa35102b7b3534f8be
+```
+
+The workflow creates a training sample and a validation sample of 30 examples
+each, balanced across the three classes. The sample is small and selected in
+dataset order. Since the model is associated with the TweetEval benchmark,
+these results do not demonstrate independent generalization.
 
 ## Project structure
 
 ```text
 sentiment-analysis-mlops/
-├── .github/
-│   └── workflows/
-│       └── ci-cd.yml
-├── app/
-│   ├── main.py
-│   └── model.py
-├── dags/
-│   └── sentiment_pipeline.py
-├── monitoring/
-│   ├── alert_rules.yml
-│   ├── prometheus.yml
-│   └── grafana/
-│       ├── dashboards/
-│       │   └── sentiment-overview.json
-│       └── provisioning/
-│           ├── dashboards/
-│           │   └── dashboard-provider.yml
-│           └── datasources/
-│               └── prometheus.yml
-├── scripts/
-│   ├── evaluate_candidate.py
-│   ├── evaluate_model.py
-│   ├── inspect_dataset.py
-│   ├── prepare_dataset.py
-│   ├── run_pipeline_step.py
-│   └── train_model.py
-├── tests/
-│   ├── test_api.py
-│   ├── test_metrics.py
-│   └── test_model.py
+├── .github/workflows/       # GitHub Actions workflow
+├── app/                     # FastAPI application and model inference
+├── dags/                    # Airflow DAG
+├── monitoring/              # Prometheus and Grafana configuration
+├── scripts/                 # Dataset, evaluation and training scripts
+├── tests/                   # Automated tests
 ├── .dockerignore
 ├── .flake8
 ├── .gitignore
@@ -103,29 +90,27 @@ sentiment-analysis-mlops/
 └── requirements.txt
 ```
 
-Generated datasets, candidate model files, local Airflow data, and virtual
-environments are not committed to the repository.
+Virtual environments, generated datasets, Airflow runtime files, and model
+artifacts are excluded from Git.
 
 ## Setup
 
-The following procedure has been verified in a Linux GitHub Codespace with
+The following procedure was tested in a Linux GitHub Codespace using
 Python 3.14.2.
 
-### 1. Clone the repository
+Clone the repository:
 
 ```bash
 git clone https://github.com/malleo98/sentiment-analysis-mlops.git
 cd sentiment-analysis-mlops
 ```
 
-### 2. Create and activate a virtual environment
+Create and activate a virtual environment:
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
 ```
-
-### 3. Install dependencies
 
 Install the CPU version of PyTorch first:
 
@@ -133,20 +118,23 @@ Install the CPU version of PyTorch first:
 python -m pip install "torch==2.15.0+cpu" --index-url https://download.pytorch.org/whl/cpu
 ```
 
-Then install the dependencies listed in `requirements.txt`:
+Install the project dependencies:
 
 ```bash
 python -m pip install -r requirements.txt
 ```
 
-Check the installed dependencies:
+Check the environment:
 
 ```bash
 python -m pip check
 ```
 
-The additional dependencies required for dataset preparation and retraining
-are described in the [Airflow workflow](#airflow-workflow) section.
+For the dataset and retraining scripts, install the additional dependencies:
+
+```bash
+python -m pip install -r requirements-training.txt
+```
 
 ## Run the API
 
@@ -156,15 +144,10 @@ From the repository root, with the virtual environment activated:
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-The application loads the tokenizer and model during startup. The first run
-downloads the model files from Hugging Face. Subsequent runs can use the local
-cache.
+Wait for startup to finish. The first run downloads the model files from
+Hugging Face; later runs can use the local cache.
 
-The service must finish starting before it can process requests.
-
-### Health check
-
-In another terminal, run:
+In another terminal, check the service:
 
 ```bash
 curl http://127.0.0.1:8000/health
@@ -173,69 +156,68 @@ curl http://127.0.0.1:8000/health
 Expected response after the model has loaded:
 
 ```json
-{
-  "status": "ok"
-}
+{"status": "ok"}
 ```
 
-### Sentiment prediction
-
-Send a text to the prediction endpoint:
+Send a prediction request:
 
 ```bash
 curl -X POST http://127.0.0.1:8000/predict \
   -H "Content-Type: application/json" \
-  -d '{"text": "The service was excellent!"}'
+  -d '{"text": "The service was excellent."}'
 ```
 
-The response contains the predicted label, the score for that label, and the
-model revision. For example:
-
-```json
-{
-  "label": "positive",
-  "score": 0.98,
-  "model_revision": "3216a57f2a0d9c45a2e6c20157c20c49fb4bf9c7"
-}
-```
-
-The score above is rounded for illustration. The actual response contains the
-value returned by the model.
-
-### Interactive API documentation
-
-FastAPI provides interactive documentation at the `/docs` endpoint:
+The response contains the predicted label, its score, and the model revision.
+FastAPI also provides interactive documentation at:
 
 ```text
 http://127.0.0.1:8000/docs
 ```
 
-In a Codespace, use the forwarded port URL provided by VS Code.
+In a Codespace, use the URL shown in the **Ports** tab.
 
-## Input handling
+### Input handling
 
-- The request body must contain a `text` field.
-- Empty strings and strings containing only whitespace are rejected.
-- Input text is limited to 2,000 characters.
-- User mentions and URLs are normalized to `@user` and `http`, following the
-  preprocessing example in the model card.
-- After preprocessing, input exceeding 512 tokens, including special tokens,
-  is rejected with HTTP 422.
-- The API returns the model revision with every successful prediction.
+- The JSON body must contain a `text` field.
+- Empty and whitespace-only inputs are rejected.
+- Input is limited to 2,000 characters.
+- Mentions and URLs are normalized using the model card's preprocessing
+  convention.
+- Inputs exceeding 512 tokens, including special tokens, are rejected with
+  HTTP 422 rather than silently truncated.
 
-## Run with Docker
+## Tests and code quality
 
-Build the image from the repository root:
+From the repository root:
+
+```bash
+python -m pytest tests/ -v
+```
+
+```bash
+python -m black --check app tests
+```
+
+```bash
+python -m flake8 app tests
+```
+
+The test suite covers API contracts, validation, preprocessing, model behavior,
+and metrics. Real-model tests require the model files in the local cache or
+access to Hugging Face.
+
+In the final clean-clone check, **15 tests passed**. The existing Hugging Face
+cache may have been reused.
+
+## Docker
+
+Build the image:
 
 ```bash
 docker build -t sentiment-analysis-api:local .
 ```
 
-The build installs the pinned dependencies and downloads the tokenizer and
-model files for the revision defined in `app/model.py`. An internet connection
-is required during the first build.
-
-Run the container:
+Start the container:
 
 ```bash
 docker run -d \
@@ -244,19 +226,17 @@ docker run -d \
   sentiment-analysis-api:local
 ```
 
-Check the application logs:
+Inspect startup logs:
 
 ```bash
 docker logs sentiment-api
 ```
 
-Once startup is complete, check the service:
+Check the API:
 
 ```bash
 curl http://127.0.0.1:8002/health
 ```
-
-Send a prediction request:
 
 ```bash
 curl -X POST http://127.0.0.1:8002/predict \
@@ -264,244 +244,158 @@ curl -X POST http://127.0.0.1:8002/predict \
   -d '{"text": "The service was excellent."}'
 ```
 
-The model files are included in the image. At runtime, `HF_HUB_OFFLINE=1`
-makes the application use the cached files without contacting the Hugging
-Face Hub.
+The image includes the pinned model files. Offline inference was tested using
+`docker run --network none`. Including the model increases image size and
+build time but avoids downloading it at container startup.
 
-Stop and remove the container when finished:
+When finished:
 
 ```bash
 docker stop sentiment-api
 docker rm sentiment-api
 ```
 
-The monitoring stack also uses local port `8002`. Stop the standalone
-container before starting the stack, or configure a different host port.
-
-## Tests and code quality
-
-Run all automated tests from the repository root:
-
-```bash
-python -m pytest tests/ -v
-```
-
-The suite includes:
-
-- API contract and validation tests using a simulated model.
-- Text preprocessing tests.
-- Integration tests that load the pretrained model and test its behavior.
-- A metrics test using a simulated model.
-
-The real-model tests require the model files to be available in the local
-Hugging Face cache or downloadable from the Hub.
-
-Check formatting with Black:
-
-```bash
-python -m black --check app tests
-```
-
-Check code quality with Flake8:
-
-```bash
-python -m flake8 app tests
-```
-
-To apply Black formatting locally:
-
-```bash
-python -m black app tests
-```
+The monitoring stack also uses host port `8002`; stop the standalone
+container before starting the stack, or select a different host port.
 
 ## CI/CD
 
-GitHub Actions runs the CI/CD workflow defined in
-`.github/workflows/ci-cd.yml`.
+The GitHub Actions workflow in `.github/workflows/ci-cd.yml` runs tests,
+formatting and linting checks, builds the Docker image, and checks its health
+and prediction endpoints. On pushes to `main`, it publishes the image with a
+commit-specific tag and a `latest` tag.
 
-The workflow:
-
-1. Runs formatting and linting checks and automated tests.
-2. Builds the Docker image after the checks succeed.
-3. Starts the container and checks the health and prediction endpoints.
-4. On pushes to `main`, publishes the image to GitHub Container Registry
-   with a commit-specific tag and the `latest` tag.
-
-The public package is available at:
+Public package:
 
 ```text
 ghcr.io/malleo98/sentiment-analysis-mlops
 ```
 
-Publishing an image makes it available for download. It does not by itself
-deploy a continuously running online service.
+Publishing an image makes it available for download; it does not deploy an
+always-running application.
 
 ### Optional Hugging Face deployment
 
-Deployment to Hugging Face Spaces is not implemented. A possible extension
-would create a Docker Space, configure the application port, verify the
-deployed endpoints, and update the Space from GitHub Actions after successful
-checks.
+Deployment to Hugging Face Spaces was not implemented, to keep the project
+within a no-cost setup. A possible extension would create a Docker Space,
+configure its port, check the deployed endpoints, and update it from GitHub
+Actions after successful checks. Credentials should be stored as secrets.
 
-Authentication credentials would be stored as GitHub Actions secrets rather
-than committed to the repository. Account eligibility, costs, resource
-limits, and idle behavior would need to be checked before activation.
+Account eligibility, costs, resource limits, and idle behavior would need to be
+checked before activation.
 
 ## Monitoring and alerting
 
-The monitoring stack is defined in `compose.yaml` and includes:
+The Docker Compose stack contains the API, Prometheus, and Grafana.
+Prometheus scrapes metrics every 15 seconds and stores them in a named volume
+with a seven-day retention setting.
 
-- **FastAPI**, which exposes service and prediction metrics at `/metrics`.
-- **Prometheus**, which collects metrics every 15 seconds and stores them
-  in a Docker volume with a seven-day retention setting.
-- **Grafana**, which reads metrics from Prometheus and provisions the
-  `Sentiment Analysis - Overview` dashboard from version-controlled files.
+The provisioned dashboard displays:
 
-The dashboard covers API scrape availability, HTTP request rates by endpoint
-and status, estimated request latency p95, predicted sentiment classes,
-and average input text length. Rates and percentile estimates can be
-imprecise when request volumes are low.
+- API scrape availability.
+- Request rates by endpoint and status.
+- Estimated request latency p95.
+- Predicted sentiment classes.
+- Average input text length.
 
-### Run the monitoring stack
+Rates and percentile estimates can be imprecise at low request volumes.
 
-From the repository root, start the services:
+Start the stack:
 
 ```bash
 docker compose up -d
 ```
 
-Check their status:
+Check its status:
 
 ```bash
 docker compose ps
 ```
 
-The services are available on the following local addresses:
+Local addresses:
 
 - API: `http://127.0.0.1:8002`
 - Prometheus: `http://127.0.0.1:9090`
 - Grafana: `http://127.0.0.1:3000`
 
-In GitHub Codespaces, use the forwarded URLs shown in the **Ports** tab.
-Access Grafana with the credentials configured for the local instance.
-On a fresh default Grafana installation, the initial credentials are
-`admin` / `admin`; change the password at first login.
+In Codespaces, use the forwarded URLs in the **Ports** tab. Use the credentials
+configured for the local Grafana instance. On a fresh default installation,
+the initial credentials are `admin` / `admin`; change the password at first
+login.
 
-The Compose configuration uses a specific published API image digest.
-When the API changes, the digest must be updated to use a newer image.
+The Compose file references a specific published API image digest. Update the
+digest when the stack needs to use a newer published image.
 
-Stop the services when finished:
+Stop the stack:
 
 ```bash
 docker compose down
 ```
 
-The named volumes are preserved by this command, so the Prometheus and
-Grafana data remain available for the next start.
+This command preserves the named volumes.
 
 ### Alert
 
-The Prometheus-managed rule `SentimentApiUnavailable` enters the firing
-state when Prometheus cannot scrape the API metrics endpoint for two
-consecutive minutes. The two-minute threshold is a demonstration choice
-that reduces alerts caused by brief interruptions; a real service would
-select it according to its availability objectives.
+The Prometheus-managed rule `SentimentApiUnavailable` fires after two
+consecutive minutes of failed API metric scrapes. The threshold is a
+demonstration choice intended to reduce sensitivity to brief interruptions;
+a real service should choose one according to its availability objectives.
 
-The rule was tested by stopping the API, observing the pending and firing
-states, restarting the API, and confirming that the rule returned to
-inactive. The rule detects failed metric scrapes, which can be caused by
-the API, the metrics endpoint, or connectivity. It does not verify
-prediction quality. Prometheus must itself be running to evaluate the
-rule, and no external notification destination is configured.
+The rule was tested by stopping the API, observing the `pending` and `firing`
+states, restarting the API, and confirming recovery.
 
-### Drift monitoring limitations
+The alert detects failed scrapes, which may be caused by the API, the metrics
+endpoint, or connectivity. It does not measure prediction quality, and no
+external notification destination is configured.
 
-Changes in input text length and predicted class distribution can signal
-changes worth investigating, but they do not prove data drift or model
-degradation. Predicted sentiment can also change because users' opinions
-actually change.
+### Drift limitations
 
-A more complete data-drift analysis would compare features such as text
-length, language, vocabulary, or embeddings against a versioned reference
-dataset. Investigating concept drift would require reliable, time-stamped
-labels and periodic comparisons of model quality, including macro-F1 and
-per-class metrics. These automated drift analyses are not yet implemented.
+Changes in input length, language, vocabulary, or embeddings relative to a
+reference dataset can suggest data drift. Changes in predicted classes may
+also reflect a genuine change in user sentiment.
+
+Investigating concept drift requires reliable labeled data over time and
+comparisons using metrics such as macro-F1 and per-class scores. Automated
+drift detection is not implemented.
 
 ## Airflow workflow
 
-The DAG in `dags/sentiment_pipeline.py` demonstrates a periodic model
-evaluation and retraining workflow:
+The DAG in `dags/sentiment_pipeline.py` runs four tasks:
 
-1. **Prepare data**: create small training and validation samples from
-   TweetEval.
-2. **Evaluate the current model**: measure its macro-F1 on the validation
-   sample.
-3. **Train a candidate**: fine-tune a candidate model using the training
-   sample.
-4. **Evaluate the candidate**: calculate its macro-F1 on the same validation
-   sample and compare it with the current model.
+1. Prepare separate training and validation samples.
+2. Evaluate the current model on the validation sample.
+3. Train a candidate model using the training sample.
+4. Evaluate the candidate on the same validation sample and compare scores.
 
-Each run saves its dataset samples, result files, and candidate model in a
-separate directory under `artifacts/airflow-runs/`. Airflow passes small
-results and file paths between tasks; model weights and dataset samples remain
-on disk.
+Airflow passes small results and file paths between tasks. Datasets, result
+files, and candidate weights are stored under `artifacts/airflow-runs/`.
 
-The candidate is not automatically deployed and does not replace the model
-used by the API.
+A manual DAG run completed all four tasks. The current model obtained
+macro-F1 **0.8982** and the candidate **0.8251** on the 30-example validation
+sample. The candidate was saved separately and did not replace the API model.
 
-### Dataset
+These results demonstrate the workflow; the sample is too small to support a
+reliable production decision.
 
-The workflow uses the `sentiment` configuration of the public
-[cardiffnlp/tweet_eval](https://huggingface.co/datasets/cardiffnlp/tweet_eval)
-dataset, pinned to revision:
+### Start Airflow
 
-```text
-b3a375baf0f409c77e6bc7aa35102b7b3534f8be
-```
+Airflow runs in a separate environment from the ML scripts. The project's
+`.venv` must already contain the main and training dependencies.
 
-The demonstration prepares 30 training examples and 30 validation examples,
-with 10 examples per sentiment class in each sample. These small samples keep
-the workflow practical on a CPU but are not sufficient for a reliable
-production evaluation.
-
-### Setup the ML environment
-
-The Airflow tasks execute the ML scripts using the project's `.venv`
-environment. After completing the [Setup](#setup) section, install the
-additional training dependencies:
-
-```bash
-python -m pip install -r requirements-training.txt
-```
-
-Check the environment:
-
-```bash
-python -m pip check
-```
-
-### Setup and run Airflow
-
-Airflow runs in a separate virtual environment from the ML scripts. From the
-repository root, create the environment:
+From the repository root, create and activate the Airflow environment:
 
 ```bash
 python -m venv .venv-airflow
-```
-
-Activate it:
-
-```bash
 source .venv-airflow/bin/activate
 ```
 
-Install the Airflow version used for the demonstration:
+Install the version used in the demonstration:
 
 ```bash
 python -m pip install "apache-airflow==3.4.0"
 ```
 
-Configure Airflow to use local runtime data and the project's DAG directory:
+Configure local paths:
 
 ```bash
 export AIRFLOW_HOME="$PWD/.airflow"
@@ -516,63 +410,496 @@ Start Airflow:
 airflow standalone
 ```
 
-Leave this terminal running. Open the Airflow interface at
-`http://127.0.0.1:8080`, or use the forwarded port URL in a Codespace.
-Use the credentials generated by the local Airflow installation.
+Open `http://127.0.0.1:8080`, or the forwarded Codespace URL, and use the
+credentials generated by the local Airflow installation. Open
+`sentiment_pipeline` and select **Trigger DAG** to run it manually.
 
-In the interface, open `sentiment_pipeline` and use **Trigger DAG** to run it
-manually. Inspect the task logs to see the evaluation results. The monitoring
-stack does not need to be running for this workflow.
+Stop Airflow with **Ctrl+C** in the terminal running it.
 
-To stop the local Airflow processes, return to the terminal running
-`airflow standalone` and press **Ctrl+C**.
+Airflow 3.4.0 installation, `pip check`, and DAG import were verified in a
+separate clean virtual environment. The full DAG was executed in the original
+Airflow environment.
 
-### Schedule
+### Schedule and limitations
 
-The DAG is configured with `@weekly`, equivalent to `0 0 * * 0`: it is
-scheduled weekly on Sunday at 00:00 UTC. `catchup=False` prevents Airflow
-from creating all historical runs since the configured start date.
+The DAG is configured with `@weekly` and `catchup=False`. Airflow must be
+running and the DAG unpaused for scheduled execution.
 
-A scheduled run requires Airflow to be running and the DAG to be unpaused.
-A stopped Codespace cannot run the workflow at the scheduled time.
+Each run prepares the same pinned demonstration dataset and trains a candidate.
+The workflow does not collect new production comments, decide conditionally
+whether to retrain, or automatically promote or deploy the candidate. Each
+candidate consumes disk space.
 
-### Demonstration result
+## Current limitations and future work
 
-In a manual run on the 30-example validation sample:
-
-- Current model macro-F1: **0.8982**.
-- Candidate model macro-F1: **0.8251**.
-
-The candidate scored lower in this run. These figures illustrate the workflow;
-the small sample does not support a reliable production decision.
-
-### Workflow limitations
-
-- The same pinned public dataset is used for each run. This demonstrates
-  dataset preparation but does not collect new production data.
-- The workflow retrains a candidate on every run, without a conditional
-  retraining decision.
-- The candidate and current model are evaluated on a small sample. A larger,
-  independent evaluation would be needed before considering deployment.
-- Comparing the scores does not automatically promote or deploy a candidate.
-- Each run creates a candidate model on disk, so available storage should be
-  monitored and old generated artifacts managed when no longer needed.
-- The local Airflow setup demonstrates orchestration; it is not a
-  production-ready deployment.
-
-## Current limitations
-
-- The model is intended for English social media text. Its performance on
-  other languages and domains requires separate evaluation.
-- A single sentiment label can miss sarcasm, ambiguity, or different opinions
-  about multiple entities in the same text.
-- The preprocessing follows a simple space-separated normalization strategy.
-- The service rejects inputs above its character and token limits.
-- The monitoring stack is intended for a local demonstration; it does not
-  provide external alert notifications or automated drift detection.
-- The retraining workflow uses small demonstration samples and does not
-  automatically deploy a candidate.
+- The model is intended for English social media text and can miss sarcasm,
+  ambiguity, or different opinions about multiple entities.
+- The evaluation uses small samples and does not establish independent
+  generalization.
+- The local monitoring stack has no external alert notifications or automated
+  drift detection.
+- The Airflow demonstration uses static public data and does not deploy
+  candidate models.
+- Future work could add representative labeled data, independent evaluation,
+  artifact management, conditional retraining, and a persistent deployment.
 
 ## Author
+
+Matteo Casella
+
+---
+
+<a id="italiano"></a>
+
+# Italiano
+
+Un progetto MLOps per monitorare la reputazione online attraverso la sentiment
+analysis di testi social in lingua inglese.
+
+Realizzato da **Matteo Casella** per il modulo *MLOps e Machine Learning in
+Produzione* del percorso AI Engineering di ProfessionAI.
+
+Il README è disponibile in inglese per un pubblico internazionale e in
+italiano per la valutazione del corso. Codice, commenti, nomi dei file e
+identificatori tecnici sono in inglese per mantenere coerenza nel progetto.
+
+## Obiettivo
+
+Il progetto costruisce un flusso operativo attorno a un classificatore di
+sentiment pre-addestrato. Espone le previsioni tramite API e dimostra test,
+containerizzazione, CI/CD, monitoraggio, valutazione e riaddestramento.
+
+Il modello classifica un testo come:
+
+- `negative`
+- `neutral`
+- `positive`
+
+Il progetto è una dimostrazione locale; non è un servizio di produzione
+distribuito e sempre attivo.
+
+## Architettura
+
+1. Un client invia un testo a un endpoint FastAPI.
+2. L'API valida e preprocessa il testo, poi restituisce una previsione.
+3. Prometheus raccoglie le metriche del servizio, visualizzate in Grafana.
+4. Un alert Prometheus rileva il fallimento prolungato della raccolta delle
+   metriche dell'API.
+5. Un DAG Airflow prepara un campione etichettato, valuta il modello attuale,
+   addestra un candidato e lo valuta.
+6. GitHub Actions esegue i controlli, costruisce l'immagine dell'API e, se
+   hanno successo, la pubblica su GitHub Container Registry.
+
+## Modello e dataset
+
+L'API usa il modello indicato nella consegna:
+
+[cardiffnlp/twitter-roberta-base-sentiment-latest](https://huggingface.co/cardiffnlp/twitter-roberta-base-sentiment-latest)
+
+Il modello è pensato per testi social in inglese. L'applicazione carica
+modello e tokenizer una sola volta all'avvio, usando la revisione fissata:
+
+```text
+3216a57f2a0d9c45a2e6c20157c20c49fb4bf9c7
+```
+
+Il punteggio restituito è un output del modello e non garantisce la correttezza
+della previsione.
+
+La dimostrazione di orchestrazione usa la configurazione `sentiment` di
+[TweetEval](https://huggingface.co/datasets/cardiffnlp/tweet_eval), fissata
+alla revisione:
+
+```text
+b3a375baf0f409c77e6bc7aa35102b7b3534f8be
+```
+
+Il workflow crea un campione di training e uno di validazione, ciascuno di
+30 esempi bilanciati tra le tre classi. Il campione è piccolo e selezionato
+nell'ordine del dataset. Poiché il modello è legato al benchmark TweetEval,
+questi risultati non dimostrano una generalizzazione indipendente.
+
+## Struttura del progetto
+
+```text
+sentiment-analysis-mlops/
+├── .github/workflows/       # Workflow GitHub Actions
+├── app/                     # Applicazione FastAPI e inferenza
+├── dags/                    # DAG Airflow
+├── monitoring/              # Configurazione Prometheus e Grafana
+├── scripts/                 # Script per dati, valutazione e training
+├── tests/                   # Test automatici
+├── .dockerignore
+├── .flake8
+├── .gitignore
+├── compose.yaml
+├── Dockerfile
+├── README.md
+├── requirements-training.txt
+└── requirements.txt
+```
+
+Gli ambienti virtuali, i dataset generati, i file locali di Airflow e gli
+artefatti del modello sono esclusi da Git.
+
+## Configurazione
+
+La procedura seguente è stata verificata in un GitHub Codespace Linux con
+Python 3.14.2.
+
+Clonare la repository:
+
+```bash
+git clone https://github.com/malleo98/sentiment-analysis-mlops.git
+cd sentiment-analysis-mlops
+```
+
+Creare e attivare un ambiente virtuale:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+```
+
+Installare prima la versione CPU di PyTorch:
+
+```bash
+python -m pip install "torch==2.15.0+cpu" --index-url https://download.pytorch.org/whl/cpu
+```
+
+Installare le dipendenze del progetto:
+
+```bash
+python -m pip install -r requirements.txt
+```
+
+Controllare l'ambiente:
+
+```bash
+python -m pip check
+```
+
+Per gli script di preparazione dati e retraining, installare anche:
+
+```bash
+python -m pip install -r requirements-training.txt
+```
+
+## Avvio dell'API
+
+Dalla cartella principale della repository, con l'ambiente virtuale attivo:
+
+```bash
+uvicorn app.main:app --host 0.0.0.0 --port 8000
+```
+
+Attendere il completamento dell'avvio. Al primo utilizzo i file del modello
+vengono scaricati da Hugging Face; negli avvii successivi può essere usata la
+cache locale.
+
+In un altro terminale, verificare il servizio:
+
+```bash
+curl http://127.0.0.1:8000/health
+```
+
+Risposta attesa dopo il caricamento del modello:
+
+```json
+{"status": "ok"}
+```
+
+Inviare una richiesta di previsione:
+
+```bash
+curl -X POST http://127.0.0.1:8000/predict \
+  -H "Content-Type: application/json" \
+  -d '{"text": "The service was excellent."}'
+```
+
+La risposta contiene la classe prevista, il relativo punteggio e la revisione
+del modello. FastAPI fornisce anche la documentazione interattiva:
+
+```text
+http://127.0.0.1:8000/docs
+```
+
+In un Codespace usare l'URL mostrato nella scheda **Porte**.
+
+### Gestione degli input
+
+- Il corpo JSON deve contenere il campo `text`.
+- Sono rifiutati testi vuoti o composti soltanto da spazi.
+- L'input è limitato a 2.000 caratteri.
+- Menzioni e URL sono normalizzati secondo la convenzione di preprocessing
+  della scheda del modello.
+- Gli input oltre 512 token, inclusi quelli speciali, sono rifiutati con
+  HTTP 422 anziché essere troncati silenziosamente.
+
+## Test e qualità del codice
+
+Dalla cartella principale della repository:
+
+```bash
+python -m pytest tests/ -v
+```
+
+```bash
+python -m black --check app tests
+```
+
+```bash
+python -m flake8 app tests
+```
+
+La suite copre contratto API, validazione, preprocessing, comportamento del
+modello e metriche. I test con il modello reale richiedono i file nella cache
+locale oppure l'accesso a Hugging Face.
+
+Nella verifica finale da clone pulito sono passati **15 test**. Potrebbe essere
+stata riutilizzata la cache Hugging Face già presente.
+
+## Docker
+
+Costruire l'immagine:
+
+```bash
+docker build -t sentiment-analysis-api:local .
+```
+
+Avviare il container:
+
+```bash
+docker run -d \
+  --name sentiment-api \
+  -p 127.0.0.1:8002:8000 \
+  sentiment-analysis-api:local
+```
+
+Controllare i log di avvio:
+
+```bash
+docker logs sentiment-api
+```
+
+Verificare l'API:
+
+```bash
+curl http://127.0.0.1:8002/health
+```
+
+```bash
+curl -X POST http://127.0.0.1:8002/predict \
+  -H "Content-Type: application/json" \
+  -d '{"text": "The service was excellent."}'
+```
+
+L'immagine contiene i file del modello fissati alla revisione scelta.
+L'inferenza offline è stata verificata con `docker run --network none`.
+Includere il modello aumenta dimensione e tempo di build, ma evita di
+scaricarlo all'avvio del container.
+
+Al termine:
+
+```bash
+docker stop sentiment-api
+docker rm sentiment-api
+```
+
+Anche lo stack di monitoraggio usa la porta host `8002`: fermare il container
+singolo prima di avviare lo stack oppure scegliere un'altra porta host.
+
+## CI/CD
+
+Il workflow GitHub Actions in `.github/workflows/ci-cd.yml` esegue test,
+controlli di formattazione e linting, costruisce l'immagine Docker e verifica
+gli endpoint di health e previsione. Ai push su `main` pubblica l'immagine con
+un tag legato al commit e il tag `latest`.
+
+Package pubblico:
+
+```text
+ghcr.io/malleo98/sentiment-analysis-mlops
+```
+
+La pubblicazione rende l'immagine scaricabile; non distribuisce da sola
+un'applicazione sempre in esecuzione.
+
+### Deploy opzionale su Hugging Face
+
+Il deploy su Hugging Face Spaces non è stato implementato, per mantenere il
+progetto in una configurazione senza costi. Una possibile estensione potrebbe
+creare un Docker Space, configurare la porta, verificare gli endpoint e
+aggiornare lo Space da GitHub Actions dopo il successo dei controlli. Le
+credenziali dovrebbero essere conservate come secret.
+
+Prima dell'attivazione andrebbero verificati disponibilità per l'account,
+costi, limiti delle risorse e comportamento durante l'inattività.
+
+## Monitoraggio e alert
+
+Lo stack Docker Compose comprende API, Prometheus e Grafana. Prometheus
+raccoglie le metriche ogni 15 secondi e le conserva in un volume con una
+retention configurata di sette giorni.
+
+La dashboard predisposta mostra:
+
+- Disponibilità dello scrape dell'API.
+- Frequenza delle richieste per endpoint e stato.
+- Latenza p95 stimata.
+- Classi di sentiment previste.
+- Lunghezza media dei testi in ingresso.
+
+Con poche richieste, frequenze e percentili stimati possono essere imprecisi.
+
+Avviare lo stack:
+
+```bash
+docker compose up -d
+```
+
+Controllare lo stato:
+
+```bash
+docker compose ps
+```
+
+Indirizzi locali:
+
+- API: `http://127.0.0.1:8002`
+- Prometheus: `http://127.0.0.1:9090`
+- Grafana: `http://127.0.0.1:3000`
+
+In Codespaces usare gli URL inoltrati nella scheda **Porte**. Usare le
+credenziali configurate per l'istanza locale di Grafana. In una nuova
+installazione predefinita le credenziali iniziali sono `admin` / `admin`;
+cambiare la password al primo accesso.
+
+Il file Compose fa riferimento a un digest specifico dell'immagine API
+pubblicata. Aggiornare il digest quando lo stack deve usare una nuova immagine.
+
+Fermare lo stack:
+
+```bash
+docker compose down
+```
+
+Il comando conserva i volumi nominati.
+
+### Alert
+
+La regola Prometheus `SentimentApiUnavailable` entra in stato `firing` dopo
+due minuti consecutivi di raccolta fallita delle metriche dell'API. La soglia
+è dimostrativa e serve a ridurre la sensibilità alle brevi interruzioni; un
+servizio reale dovrebbe sceglierla in base ai propri obiettivi di disponibilità.
+
+La regola è stata verificata fermando l'API, osservando gli stati `pending` e
+`firing`, riavviando l'API e confermando il recupero.
+
+L'alert rileva uno scrape fallito, potenzialmente dovuto ad API, endpoint
+delle metriche o rete. Non misura la qualità delle previsioni e non è
+configurata una destinazione di notifica esterna.
+
+### Limiti nel monitoraggio del drift
+
+Variazioni nella lunghezza, lingua, vocabolario o negli embedding dei testi
+rispetto a un dataset di riferimento possono suggerire data drift. Cambiamenti
+nelle classi previste potrebbero anche riflettere una reale variazione
+dell'opinione degli utenti.
+
+Per indagare il concept drift servono dati etichettati affidabili nel tempo e
+confronti con metriche come macro-F1 e risultati per classe. Non è implementato
+un rilevamento automatico del drift.
+
+## Workflow Airflow
+
+Il DAG in `dags/sentiment_pipeline.py` esegue quattro task:
+
+1. Preparazione di campioni separati per training e validazione.
+2. Valutazione del modello attuale sul campione di validazione.
+3. Addestramento di un candidato usando il campione di training.
+4. Valutazione del candidato sullo stesso campione di validazione e confronto
+   dei risultati.
+
+Airflow passa tra i task risultati di piccole dimensioni e percorsi dei file.
+Dataset, file di risultato e pesi del candidato sono salvati sotto
+`artifacts/airflow-runs/`.
+
+Un'esecuzione manuale del DAG ha completato tutti e quattro i task. Il modello
+attuale ha ottenuto macro-F1 **0,8982** e il candidato **0,8251** sui
+30 esempi di validazione. Il candidato è stato salvato separatamente e non ha
+sostituito il modello dell'API.
+
+I risultati dimostrano il funzionamento del workflow; il campione è troppo
+piccolo per sostenere una decisione affidabile di produzione.
+
+### Avvio di Airflow
+
+Airflow usa un ambiente separato dagli script ML. La `.venv` del progetto
+deve già contenere le dipendenze principali e quelle per il training.
+
+Dalla cartella principale creare e attivare l'ambiente Airflow:
+
+```bash
+python -m venv .venv-airflow
+source .venv-airflow/bin/activate
+```
+
+Installare la versione usata nella dimostrazione:
+
+```bash
+python -m pip install "apache-airflow==3.4.0"
+```
+
+Configurare i percorsi locali:
+
+```bash
+export AIRFLOW_HOME="$PWD/.airflow"
+export AIRFLOW__CORE__DAGS_FOLDER="$PWD/dags"
+export AIRFLOW__CORE__LOAD_EXAMPLES=False
+export AIRFLOW__API__HOST=127.0.0.1
+```
+
+Avviare Airflow:
+
+```bash
+airflow standalone
+```
+
+Aprire `http://127.0.0.1:8080`, oppure l'URL inoltrato dal Codespace, e usare
+le credenziali generate dall'installazione locale. Aprire `sentiment_pipeline`
+e selezionare **Trigger DAG** per avviare una prova manuale.
+
+Fermare Airflow con **Ctrl+C** nel terminale in cui è in esecuzione.
+
+L'installazione di Airflow 3.4.0, `pip check` e l'importazione del DAG sono
+stati verificati in un ambiente virtuale pulito separato. L'intero DAG è stato
+eseguito nell'ambiente Airflow originale.
+
+### Pianificazione e limiti
+
+Il DAG è configurato con `@weekly` e `catchup=False`. Airflow deve essere in
+funzione e il DAG non deve essere in pausa per l'esecuzione pianificata.
+
+Ogni run prepara lo stesso dataset dimostrativo fissato e addestra un
+candidato. Il workflow non raccoglie nuovi commenti di produzione, non decide
+in modo condizionale se riaddestrare e non promuove o distribuisce
+automaticamente il candidato. Ogni candidato occupa spazio su disco.
+
+## Limiti attuali e sviluppi futuri
+
+- Il modello è pensato per testi social in inglese e può interpretare male
+  sarcasmo, ambiguità o opinioni diverse su più soggetti.
+- La valutazione usa campioni piccoli e non dimostra generalizzazione
+  indipendente.
+- Lo stack locale non include notifiche esterne o rilevamento automatico del
+  drift.
+- La dimostrazione Airflow usa dati pubblici statici e non distribuisce
+  modelli candidati.
+- Tra gli sviluppi futuri: dati etichettati rappresentativi, valutazione
+  indipendente, gestione degli artefatti, retraining condizionale e un
+  deployment persistente.
+
+## Autore
 
 Matteo Casella
