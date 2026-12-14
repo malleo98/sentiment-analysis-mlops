@@ -21,7 +21,7 @@ RUN python -m pip install --no-cache-dir \
 # Install the remaining pinned dependencies from the requirements file.
 RUN python -m pip install --no-cache-dir -r requirements.txt
 
-# Copy the inference docker image ls sentiment-analysis-apiapplication into the image.
+# Copy the inference application into the image.
 COPY app/ ./app/
 
 # Load the pinned model once during the build so its files are cached in the image.
