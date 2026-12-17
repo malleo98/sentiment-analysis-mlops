@@ -88,11 +88,12 @@ def sentiment_pipeline():
 
         print(f"Current model macro-F1: {result['macro_f1']:.4f}")
 
-        # Pass the dataset paths and baseline score to the next task.
+        # The report identifies the validation sample as well as the score.
         return {
             "run_dir": str(run_dir),
             "train_file": data_result["train_file"],
             "validation_file": data_result["validation_file"],
+            "baseline_file": str(result_file),
             "baseline_macro_f1": result["macro_f1"],
         }
 
@@ -124,7 +125,7 @@ def sentiment_pipeline():
 
     @task
     def evaluate_candidate(training_result: dict) -> dict:
-        """Evaluate the candidate and compare it with the current model."""
+        """Record whether the candidate merits an independent review."""
         run_dir = Path(training_result["run_dir"])
         result_file = run_dir / "candidate-result.json"
 
@@ -136,24 +137,28 @@ def sentiment_pipeline():
                 training_result["validation_file"],
                 "--candidate-dir",
                 training_result["candidate_dir"],
+                "--baseline-file",
+                training_result["baseline_file"],
             ],
         )
 
-        baseline_f1 = training_result["baseline_macro_f1"]
+        baseline_f1 = result["baseline_macro_f1"]
         candidate_f1 = result["macro_f1"]
 
         print(f"Current model macro-F1: {baseline_f1:.4f}")
         print(f"Candidate model macro-F1: {candidate_f1:.4f}")
 
-        if candidate_f1 > baseline_f1:
-            print("The candidate scored higher on this validation sample.")
-        else:
-            print("The candidate did not improve on this validation sample.")
+        print(f"Macro-F1 change: {result['macro_f1_delta']:+.4f}")
+        print(
+            f"Decision: {result['decision']} (minimum gain: {result['minimum_gain']})"
+        )
 
-        # This comparison does not deploy or replace the API model.
+        # A review still requires independent data and explicit approval.
         return {
             "baseline_macro_f1": baseline_f1,
             "candidate_macro_f1": candidate_f1,
+            "macro_f1_delta": result["macro_f1_delta"],
+            "decision": result["decision"],
             "candidate_dir": training_result["candidate_dir"],
         }
 
