@@ -43,6 +43,21 @@ def test_health_returns_ok(client):
     assert response.json() == {"status": "ok"}
 
 
+@pytest.mark.parametrize("missing", [True, False], ids=["absent", "none"])
+def test_health_returns_503_without_a_model(client, monkeypatch, missing):
+    """A missing or empty model reference must fail the readiness probe."""
+    # Simulate unavailable state after startup, when the API can serve requests.
+    if missing:
+        monkeypatch.delattr(api.app.state, "sentiment_model")
+    else:
+        monkeypatch.setattr(api.app.state, "sentiment_model", None)
+
+    response = client.get("/health")
+
+    assert response.status_code == 503
+    assert response.json() == {"status": "not_ready"}
+
+
 def test_predict_returns_expected_response(client):
     """A valid request returns the prediction supplied by the model."""
     response = client.post(
