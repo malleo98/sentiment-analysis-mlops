@@ -1,0 +1,92 @@
+# Use the same evaluation interval as the local Prometheus configuration.
+rule_files:
+  - alert_rules.yml
+evaluation_interval: 15s
+
+tests:
+  # 10% server errors and 10% of responses above two seconds, then recovery.
+  - interval: 15s
+    input_series:
+      - series: 'sentiment_http_requests_total{job="sentiment-api",endpoint="/predict",status="200"}'
+        values: '0+9x24 226+10x23'
+      - series: 'sentiment_http_requests_total{job="sentiment-api",endpoint="/predict",status="500"}'
+        values: '0+1x24 24+0x23'
+      - series: 'sentiment_http_request_duration_seconds_bucket{job="sentiment-api",endpoint="/predict",le="2.0"}'
+        values: '0+9x24 226+10x23'
+      - series: 'sentiment_http_request_duration_seconds_bucket{job="sentiment-api",endpoint="/predict",le="5.0"}'
+        values: '0+10x48'
+      - series: 'sentiment_http_request_duration_seconds_bucket{job="sentiment-api",endpoint="/predict",le="+Inf"}'
+        values: '0+10x48'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: SentimentApiHighErrorRate
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: SentimentApiHighLatency
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: SentimentApiHighErrorRate
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "High server error rate on /predict"
+              description: "More than 5% of /predict responses are HTTP 5xx over the last 5 minutes."
+      - eval_time: 5m
+        alertname: SentimentApiHighLatency
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "Slow responses on /predict"
+              description: "Estimated /predict p95 exceeds 2 seconds over the last 5 minutes."
+      - eval_time: 12m
+        alertname: SentimentApiHighErrorRate
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: SentimentApiHighLatency
+        exp_alerts: []
+
+  # Even a high failure rate and a slow p95 are inconclusive at low volume.
+  - interval: 1m
+    input_series:
+      - series: 'sentiment_http_requests_total{job="sentiment-api",endpoint="/predict",status="500"}'
+        values: '0+1x6'
+      - series: 'sentiment_http_request_duration_seconds_bucket{job="sentiment-api",endpoint="/predict",le="5.0"}'
+        values: '0+1x6'
+      - series: 'sentiment_http_request_duration_seconds_bucket{job="sentiment-api",endpoint="/predict",le="+Inf"}'
+        values: '0+1x6'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SentimentApiHighErrorRate
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: SentimentApiHighLatency
+        exp_alerts: []
+
+  # Invalid input and errors on a different endpoint must not trigger the rule.
+  - interval: 15s
+    input_series:
+      - series: 'sentiment_http_requests_total{job="sentiment-api",endpoint="/predict",status="422"}'
+        values: '0+10x24'
+      - series: 'sentiment_http_requests_total{job="sentiment-api",endpoint="/health",status="503"}'
+        values: '0+10x24'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SentimentApiHighErrorRate
+        exp_alerts: []
+
+  # Check the original availability rule independently of prediction traffic.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="sentiment-api",instance="api:8000"}'
+        values: '1 0+0x9 1'
+    alert_rule_test:
+      - eval_time: 2m15s
+        alertname: SentimentApiUnavailable
+        exp_alerts:
+          - exp_labels: {job: sentiment-api, instance: "api:8000", severity: warning}
+            exp_annotations:
+              summary: "Sentiment API metrics are unavailable"
+              description: "Prometheus has been unable to scrape the sentiment API for at least two consecutive minutes."
+      - eval_time: 2m45s
+        alertname: SentimentApiUnavailable
+        exp_alerts: []
