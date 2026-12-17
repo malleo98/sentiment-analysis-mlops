@@ -51,7 +51,13 @@ jobs:
       - name: Run tests
         run: python -m pytest tests/ -v
 
-        
+      # Exercise alert timing and recovery with deterministic sample traffic.
+      - name: Test Prometheus alert rules
+        run: |
+          docker run --rm --entrypoint /bin/promtool \
+            -v "$PWD/monitoring:/etc/prometheus:ro" \
+            prom/prometheus:v3.5.0 test rules /etc/prometheus/alert_rules_test.yml
+
   # Build and verify the image only after the CI job succeeds.
   build-and-publish:
     name: Build, test and publish Docker image
@@ -84,7 +90,9 @@ jobs:
           # Model loading takes time, so allow up to 2 minutes for startup.
           ready=false
           for attempt in {1..60}; do
-            if curl --fail --silent http://127.0.0.1:8000/health > /dev/null; then
+            # Check both the HTTP status and JSON in case either contract regresses.
+            if health=$(curl --fail --silent http://127.0.0.1:8000/health) &&
+              python -c 'import json, sys; sys.exit(json.load(sys.stdin).get("status") != "ok")' <<< "$health"; then
               ready=true
               break
             fi
