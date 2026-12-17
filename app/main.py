@@ -18,6 +18,10 @@ HTTP_REQUESTS = Counter(
     ["endpoint", "status"],
 )
 
+# Give Prometheus a zero baseline before the first prediction or server error.
+for status_code in ("200", "422", "500"):
+    HTTP_REQUESTS.labels(endpoint="/predict", status=status_code)
+
 # Record response times in seconds. Buckets can be adjusted later after
 # observing actual inference latency in the target environment.
 HTTP_REQUEST_DURATION = Histogram(
@@ -99,10 +103,12 @@ class PredictionRequest(BaseModel):
         return value
 
 
-@app.get("/health")
-def health_check(request: Request):
+@app.get("/health", responses={503: {"description": "Model unavailable"}})
+def health_check(request: Request, response: Response):
     """Report whether the model instance is available to the application."""
-    if not hasattr(request.app.state, "sentiment_model"):
+    if getattr(request.app.state, "sentiment_model", None) is None:
+        # Readiness probes such as curl --fail only inspect the HTTP status.
+        response.status_code = 503
         return {"status": "not_ready"}
 
     return {"status": "ok"}
