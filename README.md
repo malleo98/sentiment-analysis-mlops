@@ -34,8 +34,8 @@ Each of the four processes has its own trigger.
 | Process | Trigger | What happens |
 | --- | --- | --- |
 | Prediction | A client submits text to `POST /predict` | FastAPI validates the input and returns the predicted class, score, and model version. |
-| Monitoring | Every 15 seconds while the services are running | Prometheus collects API metrics and evaluates the alert rule. Grafana displays the collected data. |
-| Evaluation and retraining | Weekly or on demand | Airflow prepares the TweetEval data, evaluates the current model, trains a candidate, and compares the results. |
+| Monitoring | Every 15 seconds while the services are running | Prometheus collects API metrics and evaluates three alert rules. Grafana displays the collected data. |
+| Evaluation and retraining | Weekly or on demand | Airflow prepares the TweetEval data, evaluates the current model, trains a candidate, and decides whether to recommend it for review. |
 | CI/CD | Each push or pull request | GitHub Actions runs checks, then builds and tests the Docker image. It publishes the image only for pushes to `main` that pass all checks. |
 
 ## Model and dataset
@@ -72,10 +72,12 @@ validation (`validation`) splits separately. For each split, it takes the
 first 10 valid texts per class in dataset order. This yields **30 training
 examples and 30 validation examples**.
 
-The model's authors already used TweetEval to fine-tune the model for
-sentiment analysis. Comparing the models on these 30 validation tweets
-helps verify the workflow. Assessing performance on customer comments
-would require independent data representative of the company's customers.
+The original model was already fine-tuned for sentiment on TweetEval.
+Keeping the two splits separate prevents this run from training on its
+validation sample. Both samples still come from a benchmark used to develop
+the model. These scores show how the workflow behaves on familiar data.
+To measure performance on customer comments, we need a separate set of
+labeled comments from the company.
 
 ## Project structure
 
@@ -159,14 +161,14 @@ startup. Subsequent runs can reuse the local files.
 Wait for the model to load, then check the service from a second terminal.
 
 ```bash
-curl http://127.0.0.1:8000/health
+curl -i http://127.0.0.1:8000/health
 ```
 
-Once the model is ready, the API returns this response.
-
-```json
-{"status": "ok"}
-```
+When the model is loaded, `GET /health` returns HTTP `200` with
+`{"status":"ok"}`. If the model is missing, it returns HTTP `503` with
+`{"status":"not_ready"}`. The application normally finishes loading the
+model before it accepts requests. The error code lets probes such as
+`curl --fail` detect an unavailable model even if they ignore the body.
 
 Submit a sample comment.
 
@@ -216,9 +218,10 @@ The API and metrics tests use a simulated model. They check response
 fields, HTTP status codes, invalid input handling, and metric updates.
 Other tests cover text preprocessing and predictions from the real model.
 
-**All 15 tests passed** in a fresh clone of the repository. The tests
-that use the real model may have reused files from the Hugging Face cache.
-If those files are missing, the tests need internet access to download them.
+The original clean-clone check passed all 15 tests. The current suite has
+**25 tests**, including two checks for HTTP 503 and eight cases for the
+candidate decision. Real-model tests download the weights from Hugging
+Face if the files are missing from the local cache.
 
 Check formatting with Black.
 
@@ -285,13 +288,13 @@ docker rm sentiment-api
 
 The workflow in `.github/workflows/ci-cd.yml` has two stages.
 
-1. **Code checks.** GitHub Actions checks formatting with Black, runs
-   Flake8, and executes the test suite with pytest.
-2. **Image verification and publication.** If the first stage succeeds,
-   GitHub Actions builds the Docker image, starts a container, and checks
-   `/health` and `/predict`. For pushes to `main` that also pass these
-   checks, it publishes the image to GitHub Container Registry with two
-   tags, the commit ID and `latest`.
+1. **Code and monitoring checks.** GitHub Actions runs Black, Flake8,
+   pytest and the Prometheus rule tests with `promtool`.
+2. **Image verification and publication.** After those checks pass, the
+   workflow builds the image and starts a container. It checks that
+   `/health` succeeds and returns `status: ok`, then tests a real prediction.
+   Successful pushes to `main` publish the image to GitHub Container
+   Registry with the commit ID and `latest` as tags.
 
 To pull the image, use the following name.
 
@@ -366,21 +369,36 @@ docker compose down
 
 The Prometheus and Grafana volumes retain their data for the next startup.
 
-### Alert
+### Alerts
 
-The `SentimentApiUnavailable` rule fires if Prometheus cannot scrape
-`/metrics` for **two consecutive minutes**. This delay prevents brief
-interruptions from triggering an alert.
+Prometheus evaluates [three rules](monitoring/alert_rules.yml) every
+15 seconds. Each condition must hold for **two consecutive minutes**.
 
-During the test, the alert entered the `pending` state after I stopped
-the API. Two minutes later, it switched to `firing`. Once I restarted
-the API and Prometheus resumed collecting metrics, the alert returned
-to `inactive`.
+| Rule | Trigger |
+| --- | --- |
+| `SentimentApiUnavailable` | Prometheus cannot scrape `/metrics`. |
+| `SentimentApiHighErrorRate` | More than 5% of `/predict` responses are HTTP 5xx. |
+| `SentimentApiHighLatency` | The estimated p95 for `/predict` exceeds 2 seconds. |
 
-The problem could lie with the API, the `/metrics` endpoint, or the
-network. Even when metric collection succeeds, `/predict` can return
-errors or misclassify text. The alert is visible in Prometheus and
-Grafana. No external notifications are configured.
+The last two rules use a rolling five-minute window with at least 20
+estimated requests to `/predict`. This keeps one slow or failed request
+from triggering an alert during a quiet demo. HTTP 422 indicates invalid
+input and is visible in Grafana. Only server errors count towards the
+5xx threshold. These thresholds are examples to tune against real traffic.
+
+Stopping and restarting the API took the availability alert through
+`pending`, `firing` and back to `inactive`. The [rule tests](monitoring/alert_rules_test.yml)
+simulate failures, slow responses, recovery and low traffic. Run them
+from the project root without starting the stack.
+
+```bash
+docker run --rm --entrypoint /bin/promtool \
+  -v "$PWD/monitoring:/etc/prometheus:ro" \
+  prom/prometheus:v3.5.0 test rules /etc/prometheus/alert_rules_test.yml
+```
+
+Prometheus and Grafana display the alerts locally. No external notifications
+are configured. Measuring prediction quality also requires labeled examples.
 
 ### Drift monitoring limitations
 
@@ -407,8 +425,8 @@ sequence.
 3. `train_candidate` creates a candidate from the original model. It
    fine-tunes only the classification head on the CPU, leaving all other
    model weights unchanged.
-4. `evaluate_candidate` evaluates the candidate on the same 30 validation
-   texts and compares the two results.
+4. `evaluate_candidate` scores the candidate on the same 30 validation
+   texts and applies the [decision rule](scripts/run_pipeline_step.py).
 
 Airflow tasks use XCom to share file paths and values such as the model
 score. Each run saves its samples, results, and candidate weights in a
@@ -423,9 +441,28 @@ weighted equally. Higher scores indicate better performance.
 | Current model | 0.8982 |
 | Retrained candidate | 0.8251 |
 
-The candidate scored lower on this sample. With only 30 validation
-examples, a few errors can substantially change the result. Choosing a
-model for the company would require a larger evaluation.
+The classification head was already tuned to TweetEval. Updating it
+15 times in batches of two tweets from that same distribution can make it
+give too much weight to patterns specific to those 30 tweets. This is a plausible
+explanation for the drop in neutral recall from 8/10 to 6/10. With just
+30 validation texts, a few errors also have a large effect on macro-F1.
+A single run cannot establish the cause of the decline.
+
+### Candidate decision
+
+The final task checks that both reports refer to the same validation
+file and example count. It subtracts the current model's macro-F1 from
+the candidate's score before rounding. It records the difference, threshold
+and decision in `candidate-result.json`.
+
+- A gain of **at least 0.02** triggers `review_candidate`.
+- Otherwise the result is `keep_current`. Here the change was **−0.0730**,
+  so the API keeps its original model.
+
+The threshold screens out small gains in this demo. It offers no guarantee
+of statistical significance. Before replacing the model, require the same
+minimum gain on independent, labeled customer comments, no drop in recall
+for any class, and manual approval. The DAG never changes the deployed model.
 
 ### Run Airflow
 
@@ -467,7 +504,7 @@ airflow standalone
 Open `http://127.0.0.1:8080` or the forwarded URL in your Codespace.
 Sign in with the credentials generated by the local installation, open
 `sentiment_pipeline`, and select **Trigger DAG** to start a manual run.
-The `evaluate_candidate` log shows both scores.
+The `evaluate_candidate` log shows both scores, their difference and the decision.
 
 Press **Ctrl+C** in the terminal running Airflow to stop it.
 
@@ -497,9 +534,9 @@ model used by the API, even if the candidate scores higher.
   selection.
 - **Monitoring.** Future work could include external notifications and
   periodic comparisons against a reference sample.
-- **Model management.** I would need criteria for deciding when to
-  retrain, which candidates to keep, and when to update the service on
-  a continuously running server.
+- **Model management.** Future work includes defining retraining triggers,
+  keeping only useful candidates and automating the independent checks
+  that precede manual approval.
 
 ## Author
 
@@ -539,8 +576,8 @@ I quattro processi si avviano in momenti diversi.
 | Processo | Quando si avvia | Che cosa succede |
 | --- | --- | --- |
 | Previsione | Un client invia un testo a `POST /predict` | FastAPI verifica il testo e restituisce la classe prevista, il punteggio e la versione del modello. |
-| Monitoraggio | Ogni 15 secondi, con i servizi attivi | Prometheus legge le metriche dell'API e valuta la regola di allerta. Grafana visualizza i dati raccolti. |
-| Valutazione e riaddestramento | Ogni settimana o su avvio manuale | Airflow prepara i dati di TweetEval, valuta il modello in uso, addestra un candidato e confronta i risultati. |
+| Monitoraggio | Ogni 15 secondi, con i servizi attivi | Prometheus legge le metriche dell'API e valuta tre regole di allerta. Grafana visualizza i dati raccolti. |
+| Valutazione e riaddestramento | Ogni settimana o su avvio manuale | Airflow prepara i dati di TweetEval, valuta il modello in uso, addestra un candidato e decide se proporlo per una verifica indipendente. |
 | CI/CD | A ogni push o pull request | GitHub Actions esegue i controlli, costruisce e verifica l'immagine Docker. La pubblica soltanto per i push su `main` che superano i controlli. |
 
 ## Modello e dataset
@@ -579,10 +616,12 @@ addestramento (`train`) e di validazione (`validation`). Da ciascun gruppo
 prende, nell'ordine in cui compaiono, i primi 10 testi validi per classe.
 Si ottengono così **30 testi per l'addestramento e 30 per la validazione**.
 
-Gli autori del modello hanno già usato TweetEval per adattarlo all'analisi
-del sentiment. Il confronto su questi 30 tweet è utile per provare la
-procedura. Per stimare l'affidabilità del modello sui commenti dei clienti
-servirebbero dati indipendenti e rappresentativi dell'azienda.
+Gli autori hanno già adattato il modello all'analisi del sentiment con
+TweetEval. Tenere separati i due campioni evita che il candidato si
+addestri sui testi che usiamo per valutarlo in questa prova. Entrambi i
+campioni provengono però da un dataset già usato per sviluppare il modello.
+Per misurare le prestazioni sui commenti dei clienti serve una verifica
+indipendente su commenti dell'azienda con etichette affidabili.
 
 ## Struttura del progetto
 
@@ -666,14 +705,14 @@ Attendere la fine del caricamento e verificare lo stato del servizio
 da un secondo terminale.
 
 ```bash
-curl http://127.0.0.1:8000/health
+curl -i http://127.0.0.1:8000/health
 ```
 
-Quando il modello è pronto, l'API restituisce questa risposta.
-
-```json
-{"status": "ok"}
-```
+Quando il modello è in memoria, `GET /health` restituisce HTTP `200` con
+`{"status":"ok"}`. Se manca, restituisce HTTP `503` con
+`{"status":"not_ready"}`. Normalmente l'applicazione termina il caricamento
+prima di accettare richieste. Il codice di errore permette a strumenti
+come `curl --fail` di riconoscere il problema anche senza leggere il JSON.
 
 Inviare un commento di prova.
 
@@ -723,10 +762,10 @@ i campi delle risposte, i codici HTTP, la gestione degli input non validi
 e l'aggiornamento delle metriche. Altri test controllano la preparazione
 dei testi e le previsioni del modello reale.
 
-Dopo aver clonato di nuovo la repository, **tutti e 15 i test sono stati
-superati**. I test del modello reale potrebbero aver riutilizzato i file
-nella cache di Hugging Face. Senza questi file serve una connessione
-per scaricarli.
+Nella verifica originale su una copia pulita del progetto sono passati
+15 test. La versione attuale comprende **25 test**, inclusi due casi per
+HTTP 503 e otto per la scelta del candidato. I test con il modello reale
+scaricano i pesi da Hugging Face se mancano nella cache locale.
 
 Verificare la formattazione con Black.
 
@@ -794,12 +833,13 @@ docker rm sentiment-api
 
 Il workflow in `.github/workflows/ci-cd.yml` comprende due fasi.
 
-1. **Controlli sul codice.** GitHub Actions verifica la formattazione
-   con Black, analizza il codice con Flake8 ed esegue i test con pytest.
-2. **Verifica e pubblicazione dell'immagine.** Se la prima fase ha successo,
-   GitHub Actions costruisce l'immagine Docker, avvia un container e verifica
-   `/health` e `/predict`. Per i push su `main` che superano anche queste
-   verifiche, pubblica l'immagine su GitHub Container Registry con due tag,
+1. **Controlli sul codice e sul monitoraggio.** GitHub Actions esegue Black,
+   Flake8, pytest e i test delle regole Prometheus con `promtool`.
+2. **Verifica e pubblicazione dell'immagine.** Superati i controlli, il
+   workflow costruisce l'immagine e avvia un container. Controlla che
+   `/health` risponda con successo e restituisca `status: ok`, poi prova
+   una previsione reale. Per i push su `main` che superano le verifiche,
+   pubblica l'immagine su GitHub Container Registry con due tag,
    l'identificativo del commit e `latest`.
 
 Per scaricare l'immagine si può usare questo nome.
@@ -875,20 +915,38 @@ docker compose down
 
 I volumi di Prometheus e Grafana conservano i dati per l'avvio successivo.
 
-### Alert
+### Allarmi
 
-La regola `SentimentApiUnavailable` scatta se Prometheus non riesce a
-leggere `/metrics` per **due minuti consecutivi**. Questa attesa evita
-allarmi per brevi interruzioni.
+Prometheus valuta [tre regole](monitoring/alert_rules.yml) ogni 15 secondi.
+Ogni condizione deve persistere per **due minuti consecutivi**.
 
-Durante la prova, dopo l'arresto dell'API, la regola è entrata
-in `pending` e due minuti dopo è passata a `firing`. Dopo il riavvio
-dell'API e la ripresa della raccolta, è tornata a `inactive`.
+| Regola | Quando scatta |
+| --- | --- |
+| `SentimentApiUnavailable` | Prometheus non riesce a leggere `/metrics`. |
+| `SentimentApiHighErrorRate` | Più del 5% delle risposte di `/predict` ha un codice HTTP 5xx. |
+| `SentimentApiHighLatency` | Il p95 stimato di `/predict` supera 2 secondi. |
 
-Il problema può dipendere dall'API, da `/metrics` o dalla rete.
-Anche quando la raccolta funziona, `/predict` può restituire errori o
-classificare male i testi. L'allarme è visibile in Prometheus e Grafana.
-Non sono configurate notifiche esterne.
+Le ultime due regole considerano i cinque minuti precedenti e richiedono
+almeno 20 richieste stimate a `/predict`. Si evita così che una sola
+richiesta lenta o fallita faccia scattare un allarme durante una prova
+con poco traffico. I codici 422 indicano input non validi e restano
+visibili in Grafana. Nel calcolo degli errori del server rientrano solo
+i codici 5xx. Le soglie sono indicative e vanno adattate al traffico reale.
+
+Fermando e riavviando l'API, l'allarme di disponibilità è passato da
+`pending` a `firing` ed è tornato a `inactive`. I [test delle regole](monitoring/alert_rules_test.yml)
+simulano errori, lentezza, ripristino e traffico ridotto. Si possono
+eseguire dalla cartella principale senza avviare i servizi.
+
+```bash
+docker run --rm --entrypoint /bin/promtool \
+  -v "$PWD/monitoring:/etc/prometheus:ro" \
+  prom/prometheus:v3.5.0 test rules /etc/prometheus/alert_rules_test.yml
+```
+
+Gli allarmi sono visibili in Prometheus e Grafana. Non sono configurate
+notifiche esterne. Per misurare la qualità delle previsioni servono anche
+esempi etichettati.
 
 ### Limiti nel monitoraggio del drift
 
@@ -915,7 +973,7 @@ eseguire in ordine.
    Riaddestra sulla CPU solo la parte finale che assegna la classe al
    testo, lasciando invariati gli altri pesi.
 4. `evaluate_candidate` valuta il candidato sugli stessi 30 testi di
-   validazione e confronta i due risultati.
+   validazione e applica la [regola di scelta](scripts/run_pipeline_step.py).
 
 XCom è il meccanismo con cui i task di Airflow si scambiano i percorsi
 dei file e valori come il punteggio del modello. Ogni esecuzione salva
@@ -931,10 +989,31 @@ lo stesso peso. Un valore più alto indica un risultato migliore.
 | Modello in uso | 0,8982 |
 | Candidato dopo il riaddestramento | 0,8251 |
 
-Il candidato ha ottenuto un punteggio inferiore sul campione. Con soli
-30 esempi di validazione, pochi errori possono cambiare sensibilmente
-il risultato. Prima di scegliere quale modello usare per l'azienda
-servirebbe una prova più ampia.
+La testa di classificazione era già stata adattata a TweetEval. Aggiornarla
+15 volte, con due tweet alla volta provenienti dalla stessa distribuzione,
+può indurla a dare troppo peso a espressioni tipiche di quei 30 tweet. È una spiegazione plausibile del calo del recall sui testi
+neutri da 8/10 a 6/10. Inoltre, su soli 30 testi di validazione, pochi
+errori incidono molto sulla macro-F1. Una singola prova non permette di
+stabilire con certezza la causa del calo.
+
+### Scelta del modello
+
+L'ultimo task verifica che i due report indichino lo stesso file di
+validazione e lo stesso numero di esempi. Prima di arrotondare i punteggi,
+sottrae la macro-F1 del modello in uso da quella del candidato. Registra
+la differenza, la soglia e la decisione in `candidate-result.json`.
+
+- Con un miglioramento di **almeno 0,02** propone il candidato per una
+  verifica indipendente (`review_candidate`).
+- Altrimenti mantiene il modello in uso (`keep_current`). In questa prova
+  la variazione è stata di **−0,0730**, quindi l'API conserva il modello originale.
+
+La soglia serve a escludere piccoli miglioramenti nella dimostrazione e
+non garantisce la significatività statistica del risultato. Prima della
+sostituzione occorre confermare lo stesso miglioramento minimo su commenti
+aziendali indipendenti ed etichettati, verificare che il recall di ogni
+classe non sia peggiorato e ottenere un'approvazione manuale. Il DAG lascia
+sempre invariato il modello dell'API.
 
 ### Avvio di Airflow
 
@@ -976,7 +1055,7 @@ airflow standalone
 Aprire `http://127.0.0.1:8080` oppure l'URL inoltrato dal Codespace.
 Accedere con le credenziali generate dall'installazione locale, aprire
 `sentiment_pipeline` e selezionare **Trigger DAG** per avviare una prova
-manuale. Il log di `evaluate_candidate` mostra entrambi i punteggi.
+manuale. Il log di `evaluate_candidate` mostra i due punteggi, la differenza e la decisione.
 
 Fermare Airflow con **Ctrl+C** nel terminale in cui è in esecuzione.
 
@@ -1006,9 +1085,9 @@ separato dal modello dell'API, anche se ottiene un punteggio migliore.
   il modello.
 - **Monitoraggio.** Si potrebbero aggiungere notifiche esterne e confronti
   periodici con un campione di riferimento.
-- **Gestione dei modelli.** Servirebbero criteri per decidere quando
-  riaddestrare il modello, quali candidati conservare e quando aggiornare
-  il servizio su un server sempre attivo.
+- **Gestione dei modelli.** Restano da definire quando riaddestrare il
+  modello e quali candidati conservare. Si possono anche automatizzare le
+  verifiche indipendenti che precedono l'approvazione manuale.
 
 ## Autore
 
