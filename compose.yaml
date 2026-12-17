@@ -1,7 +1,7 @@
 services:
   api:
-    # Use the exact API image published by the CI/CD workflow.
-    image: ghcr.io/malleo98/sentiment-analysis-mlops@sha256:82931ecf47f1a952dffdc8e8f9bc0d099295363d13a7217f06d4b17985c14dac
+    # Pin the image built and tested by CI for commit ecb5ea9.
+    image: ghcr.io/malleo98/sentiment-analysis-mlops@sha256:785583f1ce735ef9c7437c2b3734d7af2c547d057638c47be88f700802432de9
 
     # Expose the API on the Codespace's loopback interface.
     ports:
@@ -23,8 +23,8 @@ services:
     volumes:
       # Mount the Prometheus configuration as read-only.
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-            
-      # Mount the alert rule as read-only.
+
+      # Mount the alert rules as read-only.
       - ./monitoring/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
 
       # Preserve collected metrics across container restarts.
