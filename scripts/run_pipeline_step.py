@@ -2,7 +2,37 @@
 
 import argparse
 import json
+from decimal import Decimal
 from pathlib import Path
+
+# An absolute gain of two macro-F1 points triggers a review in this demo.
+MIN_GAIN = Decimal("0.02")
+
+
+def compare_models(baseline: dict, candidate: dict) -> dict:
+    """Recommend a review only for a clear gain on the same validation sample."""
+    if (
+        baseline["validation_file"] != candidate["validation_file"]
+        or baseline["example_count"] != candidate["example_count"]
+        or baseline["example_count"] <= 0
+    ):
+        raise ValueError("Both models must use the same nonempty validation sample")
+
+    # Compare unrounded scores. Decimal keeps a gain of exactly 0.02 inclusive.
+    current = Decimal(str(baseline["macro_f1"]))
+    proposed = Decimal(str(candidate["macro_f1"]))
+    for score in (current, proposed):
+        if not score.is_finite() or not 0 <= score <= 1:
+            raise ValueError("Macro-F1 must be between 0 and 1")
+
+    gain = proposed - current
+    # TweetEval alone cannot justify replacing the model served by the API.
+    return {
+        "baseline_macro_f1": float(current),
+        "macro_f1_delta": float(gain),
+        "minimum_gain": float(MIN_GAIN),
+        "decision": "review_candidate" if gain >= MIN_GAIN else "keep_current",
+    }
 
 
 def main():
@@ -41,6 +71,11 @@ def main():
         "--candidate-dir",
         type=Path,
         help="Directory used to save or load a candidate model.",
+    )
+    parser.add_argument(
+        "--baseline-file",
+        type=Path,
+        help="Compare the candidate with this run's baseline evaluation JSON.",
     )
 
     args = parser.parse_args()
@@ -87,6 +122,12 @@ def main():
             candidate_dir=args.candidate_dir.resolve(),
             validation_file=args.validation_file.resolve(),
         )
+
+        # Airflow supplies the baseline. Standalone evaluation is still possible.
+        if args.baseline_file is not None:
+            with args.baseline_file.open(encoding="utf-8") as file:
+                baseline = json.load(file)
+            result.update(compare_models(baseline, result))
 
     # Store only metadata and metrics here; model weights and dataset samples
     # remain in their own files.
