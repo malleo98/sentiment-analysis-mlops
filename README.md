@@ -110,7 +110,7 @@ The container examples also require Docker and Docker Compose.
 Clone the repository and open the project directory.
 
 ```bash
-git clone https://github.com/malleo98/sentiment-analysis-mlops.git
+git clone https://github.com/matteocasella98/sentiment-analysis-mlops.git
 cd sentiment-analysis-mlops
 ```
 
@@ -299,7 +299,7 @@ The workflow in `.github/workflows/ci-cd.yml` has two stages.
 To pull the image, use the following name.
 
 ```text
-ghcr.io/malleo98/sentiment-analysis-mlops
+ghcr.io/matteocasella98/sentiment-analysis-mlops
 ```
 
 GitHub Container Registry hosts the image. To make the API available,
@@ -654,7 +654,7 @@ Per le prove con i container servono Docker e Docker Compose.
 Clonare la repository e aprire la cartella del progetto.
 
 ```bash
-git clone https://github.com/malleo98/sentiment-analysis-mlops.git
+git clone https://github.com/matteocasella98/sentiment-analysis-mlops.git
 cd sentiment-analysis-mlops
 ```
 
@@ -845,7 +845,7 @@ Il workflow in `.github/workflows/ci-cd.yml` comprende due fasi.
 Per scaricare l'immagine si può usare questo nome.
 
 ```text
-ghcr.io/malleo98/sentiment-analysis-mlops
+ghcr.io/matteocasella98/sentiment-analysis-mlops
 ```
 
 GitHub Container Registry ospita l'immagine. Per rendere accessibile

@@ -1,7 +1,7 @@
 services:
   api:
     # Pin the image built and tested by CI for commit ecb5ea9.
-    image: ghcr.io/malleo98/sentiment-analysis-mlops@sha256:785583f1ce735ef9c7437c2b3734d7af2c547d057638c47be88f700802432de9
+    image: ghcr.io/matteocasella98/sentiment-analysis-mlops@sha256:785583f1ce735ef9c7437c2b3734d7af2c547d057638c47be88f700802432de9
 
     # Expose the API on the Codespace's loopback interface.
     ports:
